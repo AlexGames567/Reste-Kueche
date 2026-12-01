@@ -1,0 +1,69 @@
+[
+  {
+    "name": "Shakshuka mit Spinat",
+    "ingredients": [
+      "Tomate",
+      "Paprika",
+      "Ei",
+      "Spinat",
+      "Zwiebel",
+      "Öl",
+      "Salz",
+      "Pfeffer"
+    ],
+    "minutes": 18,
+    "vegetarian": true,
+    "instructions": "Zwiebel und Paprika in Öl anbraten. Tomaten und Spinat zugeben und kurz köcheln. Mulden formen, Eier hineingeben und zugedeckt stocken lassen. Würzen.",
+    "image": "",
+    "source": "Resteküche"
+  },
+  {
+    "name": "Gemüse-Pasta",
+    "ingredients": [
+      "Nudeln",
+      "Tomate",
+      "Zucchini",
+      "Paprika",
+      "Zwiebel",
+      "Öl",
+      "Salz"
+    ],
+    "minutes": 22,
+    "vegetarian": true,
+    "instructions": "Nudeln kochen. Gemüse anbraten und mit Nudeln mischen.",
+    "image": "",
+    "source": "Resteküche"
+  },
+  {
+    "name": "Brotauflauf gegen Reste",
+    "ingredients": [
+      "Brot",
+      "Ei",
+      "Milch",
+      "Käse",
+      "Tomate",
+      "Salz",
+      "Pfeffer"
+    ],
+    "minutes": 30,
+    "vegetarian": true,
+    "instructions": "Brot würfeln, mit Gemüse in eine Form geben. Eier mit Milch verquirlen, darüber gießen und bei 180 °C backen.",
+    "image": "",
+    "source": "Resteküche"
+  },
+  {
+    "name": "Spinat-Feta-Omelett",
+    "ingredients": [
+      "Ei",
+      "Spinat",
+      "Feta",
+      "Öl",
+      "Salz"
+    ],
+    "minutes": 12,
+    "vegetarian": true,
+    "instructions": "Spinat zusammenfallen lassen. Eier verquirlen, stocken lassen und Feta darüber bröseln.",
+    "image": "",
+    "source": "Resteküche"
+  }
+]
