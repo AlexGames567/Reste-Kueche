@@ -1,0 +1,5 @@
+0 Tomate
+1 Gurke
+2 Ei
+3 Paprika
+4 Kidneybohnen
