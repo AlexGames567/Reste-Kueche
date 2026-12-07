@@ -1,340 +1,599 @@
-import os
-import io
-import re
-import json
+import json, re, sqlite3
 from pathlib import Path
-from typing import Optional
-
+from contextlib import contextmanager
 import numpy as np
-import pandas as pd
 import requests
 import streamlit as st
 from PIL import Image
 
-APP_DIR = Path(__file__).parent
-MODEL_DIR = APP_DIR / "models"
-DB_PATH = APP_DIR / "data" / "recipes.json"
-TM_IMAGE_SIZE = (224, 224)
-THEMEALDB = "https://www.themealdb.com/api/json/v1/1"
+ROOT = Path(__file__).parent
+DB = ROOT / "data" / "restekueche.sqlite3"
+MODEL = ROOT / "models"
+TM_SIZE = (224, 224)
+API = "https://www.themealdb.com/api/json/v1/1"
 
-st.set_page_config(page_title="Resteküche", page_icon="🥬", layout="centered",
-                   initial_sidebar_state="collapsed")
+RECIPE_IMAGES = {
+    "Shakshuka mit Spinat": "https://images.unsplash.com/photo-1590412200988-a436970781fa?auto=format&fit=crop&w=800&q=80",
+    "Gemüse-Pasta": "https://images.unsplash.com/photo-1621996346565-e3dbc646d9a9?auto=format&fit=crop&w=800&q=80",
+    "Brotauflauf gegen Reste": "https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&w=800&q=80",
+    "Spinat-Feta-Omelett": "https://images.unsplash.com/photo-1510693206972-df098062cb71?auto=format&fit=crop&w=800&q=80",
+    "Tomaten-Paprika-Suppe": "https://images.unsplash.com/photo-1547592166-23ac45744acd?auto=format&fit=crop&w=800&q=80",
+    "Schneller Gemüse-Reis": "https://images.unsplash.com/photo-1603133872878-684f208fb84b?auto=format&fit=crop&w=800&q=80",
+}
+DEFAULT_RECIPE_IMG = "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=800&q=80"
 
-# Mobile-first styling inspired by the supplied four-screen design.
+st.set_page_config(
+    page_title="Resteküche",
+    page_icon="🥬",
+    layout="centered",
+    initial_sidebar_state="collapsed",
+)
+
 st.markdown("""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700&display=swap');
-:root { --forest:#174d3c; --green:#1f6049; --orange:#f47732; --cream:#fbfaf5; --muted:#758078; }
-html, body, [data-testid="stAppViewContainer"] { background:var(--cream); color:#193d31; font-family:'DM Sans',sans-serif; }
-[data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stSidebar"], footer {display:none!important;}
-.block-container {max-width:560px!important; padding:1.0rem .9rem 5.2rem!important;}
-h1,h2,h3 {color:var(--forest)!important; font-family:'Playfair Display',serif!important; letter-spacing:-.3px;}
-h1 {font-size:1.55rem!important; text-align:center; margin:.1rem 0 .1rem!important;}
-h2 {font-size:1.35rem!important;}
-p, label, .stCaption {font-family:'DM Sans',sans-serif;}
-.brand {text-align:center; color:var(--forest); font-family:'Playfair Display',serif; font-weight:700; font-size:1.08rem; margin:.1rem 0 .65rem;}
-.tagline {text-align:center; color:#718078; font-size:.82rem; margin-bottom:1rem;}
-.hero {background:linear-gradient(130deg,#174d3c,#276d51);color:white;padding:1.1rem;border-radius:20px;margin:.7rem 0 1rem;}
-.hero h3 {color:white!important;margin:0 0 .25rem!important;font-size:1.15rem!important;}
-.hero p {color:#e5eee8;margin:0;font-size:.82rem;}
-div.stButton>button, div.stFormSubmitButton>button {border:0;border-radius:14px;background:var(--orange);color:white;font-weight:700;min-height:2.7rem;width:100%;}
-div.stButton>button:hover, div.stFormSubmitButton>button:hover {background:#e76524;color:white;border:0;}
-.stTextInput input,.stNumberInput input,.stSelectbox div[data-baseweb="select"],.stTextArea textarea {border-radius:13px!important;background:white!important;}
-div[data-testid="stFileUploader"] section {border:1.5px dashed #b6c8bd;border-radius:16px;background:#fff;}
-.ingredient {background:white;border:1px solid #edf0e9;border-radius:15px;padding:.7rem .8rem;margin:.35rem 0;}
-.recipe {background:white;border:1px solid #edf0e9;border-radius:17px;padding:.8rem;margin:.5rem 0;}
-.smallmuted {color:#7a867f;font-size:.78rem;}
-.pill {display:inline-block;background:#eaf1eb;color:#24513e;border-radius:20px;padding:.28rem .6rem;font-size:.72rem;margin:.12rem;}
-hr {border-color:#e9eee8!important;}
-[data-testid="stRadio"] > div {gap:.35rem;}
-[data-testid="stRadio"] label {background:white;border:1px solid #e8eee8;border-radius:12px;padding:.45rem .7rem;}
-[data-testid="stRadio"] label p {font-size:.82rem;font-weight:600;}
-[data-testid="stMetric"] {background:white;border-radius:14px;padding:.65rem;}
-@media(max-width:480px){.block-container{padding-left:.72rem!important;padding-right:.72rem!important}.hero{padding:1rem}}
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap');
+:root{
+  --green:#174d3c;
+  --orange:#f47732;
+  --cream:#fbfaf5;
+  --ink:#203d32;
+  --muted:#5f6b64;
+}
+html,body,[data-testid="stAppViewContainer"],[data-testid="stMain"],[data-testid="stMarkdownContainer"],p,span,label,div{
+  color:var(--ink);
+  font-family:'DM Sans',sans-serif;
+}
+html,body,[data-testid="stAppViewContainer"],[data-testid="stMain"]{
+  background:var(--cream)!important;
+}
+[data-testid="stHeader"],[data-testid="stToolbar"],[data-testid="stSidebar"],footer,[data-testid="stDecoration"],#MainMenu{
+  display:none!important;
+}
+.block-container{
+  max-width:480px!important;
+  padding:12px 13px 96px!important;
+}
+.brand{
+  text-align:center;
+  color:var(--green)!important;
+  font:700 17px 'Playfair Display',serif;
+  margin:3px 0 17px;
+}
+.page-title{
+  font:700 25px 'Playfair Display',serif;
+  color:var(--green)!important;
+  line-height:1.15;
+  margin:0 0 4px;
+}
+.sub{
+  font-size:12px;
+  color:var(--muted)!important;
+  margin:0 0 15px;
+}
+.section-title{
+  font:700 15px 'Playfair Display',serif;
+  color:var(--green)!important;
+  margin:16px 0 8px;
+}
+.hero{
+  display:flex;
+  align-items:center;
+  gap:12px;
+  background:var(--green);
+  color:#ffffff!important;
+  border-radius:17px;
+  padding:13px;
+  margin:12px 0;
+  min-height:94px;
+}
+.hero * { color:#ffffff!important; }
+.cam{
+  font-size:23px;
+  background:rgba(255,255,255,0.14);
+  border:1px solid rgba(255,255,255,0.28);
+  border-radius:50%;
+  width:43px;
+  height:43px;
+  min-width:43px;
+  display:grid;
+  place-items:center;
+}
+.hero strong{
+  font:700 17px 'Playfair Display',serif;
+  display:block;
+}
+.hero small{
+  font-size:11px;
+  color:#e3eee7!important;
+}
+div[data-testid="stFileUploader"] section{
+  background:#ffffff!important;
+  border:1px dashed #c9d4cc!important;
+  border-radius:14px;
+}
+div[data-testid="stFileUploader"] section *{
+  color:var(--ink)!important;
+}
+div.stButton>button,div.stFormSubmitButton>button{
+  background:var(--orange)!important;
+  color:#ffffff!important;
+  border:0!important;
+  border-radius:12px!important;
+  font-weight:700!important;
+  min-height:38px!important;
+  font-size:12px!important;
+  width:100%!important;
+  white-space:nowrap!important;
+}
+div.stButton>button *,div.stFormSubmitButton>button *{
+  color:#ffffff!important;
+}
+div.stButton>button:hover,div.stFormSubmitButton>button:hover{
+  background:#e66a28!important;
+  color:#ffffff!important;
+}
+.stTextInput input,.stTextInput input::placeholder,[data-baseweb="select"]>div,[data-baseweb="select"] span{
+  color:var(--ink)!important;
+}
+.stTextInput input,[data-baseweb="select"]>div{
+  border-radius:11px!important;
+  background:#ffffff!important;
+  font-size:13px!important;
+  border-color:#dce3dc!important;
+}
+[data-baseweb="popover"] div,[data-baseweb="menu"] li{
+  background:#ffffff!important;
+  color:var(--ink)!important;
+}
+div[data-testid="stVerticalBlockBorderWrapper"]{
+  background:#ffffff!important;
+  border:1px solid #e6ebe3!important;
+  border-radius:15px;
+  padding:10px 11px;
+  margin:6px 0;
+}
+div[data-testid="stVerticalBlockBorderWrapper"] *{
+  color:var(--ink);
+}
+[data-testid="stCaptionContainer"] p{
+  font-size:11px;
+  color:var(--muted)!important;
+}
+.recipe-name{
+  font:700 15px 'Playfair Display',serif;
+  color:var(--green)!important;
+  line-height:1.25;
+}
+.meta{
+  font-size:11px;
+  color:var(--muted)!important;
+  margin-top:2px;
+}
+.chip{
+  display:inline-block;
+  background:#eaf1eb;
+  color:#1d4736!important;
+  border-radius:20px;
+  padding:5px 10px;
+  font-size:11px;
+  font-weight:500;
+  margin:3px 3px 3px 0;
+}
+.missing{
+  background:#fff4e8;
+  color:#8f4b14!important;
+  padding:7px 10px;
+  border-radius:9px;
+  font-size:11px;
+  margin:6px 0;
+}
+div[data-testid="stExpander"]{
+  border:1px solid #e6ebe3!important;
+  border-radius:12px!important;
+  background:#ffffff!important;
+  margin:6px 0!important;
+}
+div[data-testid="stExpander"] summary,div[data-testid="stExpander"] summary *,div[data-testid="stExpander"] div{
+  color:var(--ink)!important;
+}
+.bottom-nav{
+  position:fixed;
+  z-index:999999;
+  bottom:0;
+  left:50%;
+  transform:translateX(-50%);
+  width:min(100%,480px);
+  height:68px;
+  background:#ffffff;
+  border-top:1px solid #e8ece6;
+  display:grid;
+  grid-template-columns:repeat(4,1fr);
+  padding:7px 8px max(7px,env(safe-area-inset-bottom));
+  box-shadow:0 -4px 16px rgba(23,62,45,0.06);
+}
+.bottom-nav a{
+  text-decoration:none!important;
+  color:#6c7670!important;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:2px;
+  font-size:10px;
+  font-weight:600;
+}
+.bottom-nav a .ico{
+  font-size:18px;
+  line-height:20px;
+  color:inherit!important;
+}
+.bottom-nav a span{
+  color:inherit!important;
+}
+.bottom-nav a.active{
+  color:var(--green)!important;
+  font-weight:700;
+}
+hr{
+  border-color:#edf0e9!important;
+}
+@media(max-width:420px){
+  .block-container{
+    padding-left:11px!important;
+    padding-right:11px!important;
+  }
+  .page-title{
+    font-size:23px;
+  }
+}
 </style>
 """, unsafe_allow_html=True)
 
-def load_db():
-    if DB_PATH.exists():
-        return json.loads(DB_PATH.read_text(encoding="utf-8"))
-    return []
 
-def save_db(data):
-    DB_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-
-def load_labels(path: Path):
-    labels_file = path / "labels.txt"
-    if not labels_file.exists():
-        raise FileNotFoundError("models/labels.txt fehlt.")
-    labels = []
-    for line in labels_file.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if line:
-            # Teachable Machine labels may be '0 Tomate' or just 'Tomate'.
-            labels.append(re.sub(r"^\d+\s+", "", line))
-    return labels
-
-@st.cache_resource(show_spinner=False)
-def load_tm_model(model_path: str):
-    # TensorFlow 2.12 / Keras 2.12 loads the classic Teachable-Machine Keras H5 export.
-    import tensorflow as tf
-    return tf.keras.models.load_model(model_path, compile=False)
-
-def predict_ingredient(image: Image.Image):
-    model_path = MODEL_DIR / "keras_model.h5"
-    if not model_path.exists():
-        return None, None, "Kein Modell gefunden. Lege keras_model.h5 und labels.txt in den Ordner models/."
+@contextmanager
+def db():
+    DB.parent.mkdir(exist_ok=True)
+    c = sqlite3.connect(DB)
+    c.row_factory = sqlite3.Row
     try:
-        labels = load_labels(MODEL_DIR)
-        model = load_tm_model(str(model_path))
-        img = image.convert("RGB").resize(TM_IMAGE_SIZE)
-        arr = np.asarray(img, dtype=np.float32)
-        # Standard preprocessing for Teachable Machine image models.
-        arr = (arr / 127.5) - 1.0
-        pred = model.predict(np.expand_dims(arr, axis=0), verbose=0)[0]
+        yield c
+        c.commit()
+    finally:
+        c.close()
+
+
+def init():
+    with db() as c:
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS ingredients(id INTEGER PRIMARY KEY,name TEXT UNIQUE,amount TEXT,category TEXT);
+        CREATE TABLE IF NOT EXISTS recipes(id INTEGER PRIMARY KEY,name TEXT UNIQUE,ingredients TEXT,minutes INTEGER,vegetarian INTEGER,instructions TEXT,source TEXT,image TEXT);
+        CREATE TABLE IF NOT EXISTS favorites(recipe_id INTEGER PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS staples(name TEXT PRIMARY KEY,enabled INTEGER);
+        CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT);
+        """)
+        if not c.execute("SELECT 1 FROM recipes LIMIT 1").fetchone():
+            rows = [
+                ("Shakshuka mit Spinat", ["Tomate", "Paprika", "Ei", "Spinat", "Zwiebel", "Öl", "Salz", "Pfeffer"], 18, 1, "Zwiebel und Paprika in Öl anbraten. Tomaten und Spinat zugeben und kurz köcheln. Mulden formen, Eier hineingeben und zugedeckt stocken lassen. Würzen."),
+                ("Gemüse-Pasta", ["Nudeln", "Tomate", "Zucchini", "Paprika", "Zwiebel", "Öl", "Salz"], 22, 1, "Nudeln kochen. Gemüse klein schneiden und in Öl anbraten. Mit Nudelwasser cremig rühren und mit Nudeln mischen."),
+                ("Brotauflauf gegen Reste", ["Brot", "Ei", "Milch", "Käse", "Tomate", "Salz", "Pfeffer"], 30, 1, "Brot würfeln und in eine Auflaufform geben. Eier mit Milch verquirlen, darüber gießen, Käse darauf und bei 180 °C backen."),
+                ("Spinat-Feta-Omelett", ["Ei", "Spinat", "Feta", "Öl", "Salz"], 12, 1, "Spinat zusammenfallen lassen. Eier verquirlen, stocken lassen und Feta darüber bröseln."),
+                ("Tomaten-Paprika-Suppe", ["Tomate", "Paprika", "Zwiebel", "Knoblauch", "Öl", "Salz"], 20, 1, "Gemüse anschwitzen, mit Wasser aufgießen, weich kochen, pürieren und abschmecken."),
+                ("Schneller Gemüse-Reis", ["Reis", "Paprika", "Erbsen", "Karotte", "Ei", "Öl", "Sojasauce"], 15, 1, "Reis kochen. Gemüse anbraten, Reis dazugeben, Ei unterrühren und würzen."),
+            ]
+            c.executemany(
+                "INSERT INTO recipes(name,ingredients,minutes,vegetarian,instructions,source,image) VALUES(?,?,?,?,?,'Resteküche',?)",
+                [(n, json.dumps(i, ensure_ascii=False), m, v, t, RECIPE_IMAGES.get(n, DEFAULT_RECIPE_IMG)) for n, i, m, v, t in rows],
+            )
+        for name, img in RECIPE_IMAGES.items():
+            c.execute("UPDATE recipes SET image=? WHERE name=? AND (image IS NULL OR image='')", (img, name))
+        for s in ["Salz", "Öl", "Zucker", "Pfeffer", "Mehl", "Essig", "Gewürze"]:
+            c.execute("INSERT OR IGNORE INTO staples VALUES(?,?)", (s, int(s in ["Salz", "Öl", "Zucker"])))
+
+
+init()
+
+
+def ingredients():
+    with db() as c:
+        return [dict(r) for r in c.execute("SELECT * FROM ingredients ORDER BY id DESC")]
+
+
+def add_ing(n, a, cat):
+    with db() as c:
+        c.execute("INSERT OR IGNORE INTO ingredients(name,amount,category) VALUES(?,?,?)", (n.strip(), a, cat))
+
+
+def get_staples():
+    with db() as c:
+        return [r["name"] for r in c.execute("SELECT name FROM staples WHERE enabled=1")]
+
+
+def get_recipes():
+    with db() as c:
+        rows = c.execute(
+            "SELECT r.*,f.recipe_id IS NOT NULL fav FROM recipes r LEFT JOIN favorites f ON r.id=f.recipe_id ORDER BY r.id"
+        ).fetchall()
+    return [{**dict(r), "ingredients": json.loads(r["ingredients"]), "image": r["image"] or DEFAULT_RECIPE_IMG} for r in rows]
+
+
+def favorite(rid, on):
+    with db() as c:
+        if on:
+            c.execute("INSERT OR IGNORE INTO favorites VALUES(?)", (rid,))
+        else:
+            c.execute("DELETE FROM favorites WHERE recipe_id=?", (rid,))
+
+
+def classify(im):
+    mf = MODEL / "keras_model.h5"
+    lf = MODEL / "labels.txt"
+    if not mf.exists() or not lf.exists():
+        return None, None, "Bitte keras_model.h5 und labels.txt im Ordner models ablegen."
+    try:
+        import tensorflow as tf
+        model = tf.keras.models.load_model(mf, compile=False)
+        labels = [re.sub(r"^\d+\s+", "", x.strip()) for x in lf.read_text(encoding="utf-8").splitlines() if x.strip()]
+        arr = np.asarray(im.convert("RGB").resize(TM_SIZE), dtype=np.float32) / 127.5 - 1
+        pred = model.predict(np.expand_dims(arr, 0), verbose=0)[0]
         idx = int(np.argmax(pred))
-        label = labels[idx] if idx < len(labels) else f"Klasse {idx}"
-        return label, float(pred[idx]), None
-    except Exception as exc:
-        return None, None, f"Modell konnte nicht geladen werden: {exc}"
+        return labels[idx], float(pred[idx]), None
+    except Exception as e:
+        return None, None, str(e)
+
+
+def online_search(ing):
+    try:
+        meals = requests.get(API + "/filter.php", params={"i": ing}, timeout=5).json().get("meals") or []
+        result = []
+        for m in meals[:5]:
+            ds = requests.get(API + "/lookup.php", params={"i": m["idMeal"]}, timeout=5).json().get("meals") or []
+            if not ds:
+                continue
+            x = ds[0]
+            items = [(x.get(f"strIngredient{i}") or "").strip() for i in range(1, 21)]
+            items = [v for v in items if v]
+            result.append((
+                x["strMeal"],
+                items,
+                None,
+                0,
+                x.get("strInstructions", ""),
+                x.get("strSource") or "TheMealDB",
+                x.get("strMealThumb") or DEFAULT_RECIPE_IMG,
+            ))
+        return result
+    except requests.RequestException:
+        return []
+
 
 def norm(s):
     return str(s).strip().casefold()
 
-def get_ingredient_names():
-    return sorted({x for r in load_db() for x in r.get("ingredients", [])})
 
-def recipe_matches(recipe, available, staples):
-    needed = {norm(x) for x in recipe.get("ingredients", [])}
-    have = {norm(x) for x in available} | {norm(x) for x in staples}
-    missing = needed - have
+def score(r, have, staple):
+    missing = [x for x in r["ingredients"] if norm(x) not in have and norm(x) not in staple]
     return len(missing), missing
 
-def search_mealdb(ingredient, timeout=5):
-    """Optional live source. Returns recipe details, safely falling back if offline."""
-    try:
-        response = requests.get(f"{THEMEALDB}/filter.php", params={"i": ingredient}, timeout=timeout)
-        response.raise_for_status()
-        meals = response.json().get("meals") or []
-        found = []
-        for meal in meals[:8]:
-            detail = requests.get(f"{THEMEALDB}/lookup.php", params={"i": meal["idMeal"]}, timeout=timeout)
-            detail.raise_for_status()
-            item = (detail.json().get("meals") or [None])[0]
-            if not item:
-                continue
-            ingredients = []
-            for n in range(1, 21):
-                val = (item.get(f"strIngredient{n}") or "").strip()
-                if val:
-                    ingredients.append(val)
-            found.append({
-                "name": item.get("strMeal", "Rezept"),
-                "ingredients": ingredients,
-                "minutes": None,
-                "vegetarian": False,
-                "instructions": item.get("strInstructions", ""),
-                "image": item.get("strMealThumb", ""),
-                "source": item.get("strSource") or item.get("strYoutube") or "TheMealDB"
-            })
-        return found
-    except requests.RequestException:
-        return []
 
-def seed_recipes():
-    return [
-      {"name":"Shakshuka mit Spinat","ingredients":["Tomate","Paprika","Ei","Spinat","Zwiebel","Öl","Salz","Pfeffer"],"minutes":18,"vegetarian":True,"instructions":"Zwiebel und Paprika in Öl anbraten. Tomaten und Spinat zugeben und kurz köcheln. Mulden formen, Eier hineingeben und zugedeckt stocken lassen. Würzen.","image":"","source":"Resteküche"},
-      {"name":"Gemüse-Pasta","ingredients":["Nudeln","Tomate","Zucchini","Paprika","Zwiebel","Öl","Salz"],"minutes":22,"vegetarian":True,"instructions":"Nudeln kochen. Gemüse klein schneiden und in Öl anbraten. Mit etwas Nudelwasser cremig rühren und mit den Nudeln mischen.","image":"","source":"Resteküche"},
-      {"name":"Brotauflauf gegen Reste","ingredients":["Brot","Ei","Milch","Käse","Tomate","Salz","Pfeffer"],"minutes":30,"vegetarian":True,"instructions":"Brot würfeln und mit Gemüse in eine Auflaufform geben. Eier mit Milch verquirlen, würzen, darüber gießen und mit Käse bestreuen. Bei 180 °C ca. 20 Minuten backen.","image":"","source":"Resteküche"},
-      {"name":"Spinat-Feta-Omelett","ingredients":["Ei","Spinat","Feta","Öl","Salz"],"minutes":12,"vegetarian":True,"instructions":"Spinat kurz in einer Pfanne zusammenfallen lassen. Eier verquirlen, dazugeben und stocken lassen. Feta darüber bröseln.","image":"","source":"Resteküche"},
-      {"name":"Tomaten-Paprika-Suppe","ingredients":["Tomate","Paprika","Zwiebel","Knoblauch","Öl","Salz"],"minutes":20,"vegetarian":True,"instructions":"Gemüse würfeln, in Öl anschwitzen, mit Wasser aufgießen und weich kochen. Fein pürieren und abschmecken.","image":"","source":"Resteküche"},
-      {"name":"Schneller Gemüse-Reis","ingredients":["Reis","Paprika","Erbsen","Karotte","Ei","Öl","Sojasauce"],"minutes":15,"vegetarian":True,"instructions":"Reis kochen. Gemüse anbraten, Reis dazugeben und kräftig braten. Ei unterrühren und mit Sojasauce abschmecken.","image":"","source":"Resteküche"}
-    ]
+try:
+    page = st.query_params.get("seite", "Start")
+except Exception:
+    page = "Start"
+if page not in ["Start", "Zutaten", "Favoriten", "Profil"]:
+    page = "Start"
 
-if not DB_PATH.exists():
-    save_db(seed_recipes())
-
-if "ingredients" not in st.session_state:
-    st.session_state.ingredients = [
-        {"name":"Tomate","amount":"3 Stück","category":"Gemüse"},
-        {"name":"Paprika","amount":"1 Stück","category":"Gemüse"},
-        {"name":"Ei","amount":"4 Stück","category":"Kühlregal"},
-        {"name":"Spinat","amount":"ca. 100 g","category":"Gemüse"},
-        {"name":"Feta","amount":"1 Packung","category":"Kühlregal"},
-    ]
-if "always" not in st.session_state:
-    st.session_state.always = ["Salz", "Öl", "Zucker"]
-if "favorites" not in st.session_state:
-    st.session_state.favorites = set()
-if "detected" not in st.session_state:
-    st.session_state.detected = []
-
-def add_ingredient(name, amount="Menge offen", category="Sonstiges"):
-    name = str(name).strip()
-    if name and not any(norm(x["name"]) == norm(name) for x in st.session_state.ingredients):
-        st.session_state.ingredients.append({"name":name,"amount":amount,"category":category})
-
-def header():
-    st.markdown('<div class="brand">🥬 Resteküche</div>', unsafe_allow_html=True)
-
-header()
-page = st.radio("Navigation", ["Start", "Zutaten", "Favoriten", "Profil"], horizontal=True, label_visibility="collapsed")
-st.markdown("---")
+st.markdown('<div class="brand">Resteküche</div>', unsafe_allow_html=True)
 
 if page == "Start":
-    st.markdown("<h1>Was ist noch da?</h1><div class='tagline'>Fotografiere deine Zutaten und lasse dir passende Rezepte vorschlagen.</div>", unsafe_allow_html=True)
-    st.markdown('<div class="hero"><h3>📷 Zutaten fotografieren</h3><p>Ein Bild pro Zutat – die KI erkennt jeweils eine Klasse aus deinem trainierten Modell.</p></div>', unsafe_allow_html=True)
-    camera = st.camera_input("Zutat mit der Kamera aufnehmen")
-    uploads = st.file_uploader("Oder Bilder auswählen (ein Bild je Zutat)", type=["jpg","jpeg","png","webp"], accept_multiple_files=True)
-    images = []
-    if camera is not None:
-        images.append(("Kamera", Image.open(camera)))
-    for f in uploads or []:
-        images.append((f.name, Image.open(f)))
-    if images:
-        if st.button("Bilder mit KI erkennen", use_container_width=True):
-            st.session_state.detected = []
-            for name, img in images:
-                label, confidence, error = predict_ingredient(img)
-                if error:
-                    st.error(error)
-                    break
-                st.session_state.detected.append({"name":label,"confidence":confidence,"file":name})
-    if st.session_state.detected:
-        st.subheader("Erkannte Zutaten")
-        for i, item in enumerate(st.session_state.detected):
-            st.markdown(f"**{item['name']}** · {item['confidence']:.0%} Sicherheit · {item['file']}")
-            c1,c2 = st.columns([1,1])
-            with c1:
-                amount = st.selectbox("Menge", ["Menge offen","1 Stück","2 Stück","3 Stück","4 Stück","5+ Stück","ca. 50 g","ca. 100 g","ca. 250 g","1 Packung"], key=f"amt_{i}")
-            with c2:
-                category = st.selectbox("Bereich", ["Gemüse","Obst","Kühlregal","Vorrat","Sonstiges"], key=f"cat_{i}")
-            if st.button(f"{item['name']} übernehmen", key=f"add_{i}"):
-                add_ingredient(item["name"], amount, category)
-                st.success("Zutat zur Liste hinzugefügt.")
-    st.caption("Hinweis: Das Teachable-Machine-Modell erkennt nur die Zutat. Die Menge wird deshalb nicht zuverlässig aus dem Bild abgeleitet – bitte hier bestätigen.")
-    st.subheader("Deine Zutaten")
-    if st.session_state.ingredients:
-        st.write(" · ".join(f"{x['name']} ({x['amount']})" for x in st.session_state.ingredients))
-    else:
-        st.info("Füge zuerst Zutaten hinzu.")
-    st.subheader("Rezeptvorschläge")
-    available = [x["name"] for x in st.session_state.ingredients]
-    recipes = load_db()
-    # Optional online search based on each available ingredient.
-    if st.toggle("Auch Rezepte aus dem Internet suchen", value=False):
-        with st.spinner("Suche bei TheMealDB …"):
-            online = []
-            for ing in available[:3]:
-                online.extend(search_mealdb(ing))
-            known = {norm(r["name"]) for r in recipes}
-            recipes += [r for r in online if norm(r["name"]) not in known]
-    max_time = st.select_slider("Wie viel Zeit hast du?", options=["Beliebig","15 Min.","20 Min.","30 Min.","45 Min."], value="Beliebig")
-    vegetarian = st.toggle("Vegetarisch", value=False)
-    minimal = st.toggle("Wenig Abwasch", value=False)
-    time_limit = int(max_time.split()[0]) if max_time != "Beliebig" else 999
-    scored = []
-    for r in recipes:
-        missing_count, missing = recipe_matches(r, available, st.session_state.always)
-        if vegetarian and not r.get("vegetarian", False):
+    st.markdown(
+        '<div class="page-title" style="text-align:center">Was ist noch da?</div>'
+        '<div class="sub" style="text-align:center">Fotografiere deine Zutaten und lasse dir passende Rezepte vorschlagen.</div>',
+        unsafe_allow_html=True,
+    )
+    st.markdown(
+        '<div class="hero"><div class="cam">📷</div><div><strong>Zutaten fotografieren</strong><small>Ein Foto pro Zutat aufnehmen</small></div></div>',
+        unsafe_allow_html=True,
+    )
+    cam = st.camera_input("Zutat fotografieren", label_visibility="collapsed")
+    files = st.file_uploader("Oder Foto auswählen", type=["jpg", "jpeg", "png", "webp"], accept_multiple_files=True, label_visibility="collapsed")
+    pics = []
+    if cam is not None:
+        pics.append(Image.open(cam))
+    for f in files or []:
+        pics.append(Image.open(f))
+
+    if pics and st.button("Zutaten erkennen", key="detect_btn"):
+        st.session_state.predictions = []
+        for im in pics:
+            name, conf, err = classify(im)
+            if err:
+                st.error(err)
+                break
+            st.session_state.predictions.append((name, conf))
+
+    for i, (name, conf) in enumerate(st.session_state.get("predictions", [])):
+        with st.container(border=True):
+            st.markdown(f"**{name}** · {conf:.0%} Sicherheit")
+            a, b = st.columns(2)
+            amount = a.selectbox("Menge", ["Menge offen", "1 Stück", "2 Stück", "3 Stück", "4 Stück", "ca. 50 g", "ca. 100 g", "ca. 250 g", "1 Packung"], key=f"amt{i}")
+            cat = b.selectbox("Bereich", ["Gemüse", "Obst", "Kühlregal", "Vorrat", "Sonstiges"], key=f"cat{i}")
+            if st.button("＋ Übernehmen", key=f"take{i}"):
+                add_ing(name, amount, cat)
+                st.success("Zutat gespeichert.")
+
+    st.caption("Eine Zutat pro Bild. Die Menge bitte bestätigen – das Modell kann sie nicht zuverlässig schätzen.")
+    current = ingredients()
+    st.markdown('<div class="section-title">Erkannte Zutaten</div>', unsafe_allow_html=True)
+    st.markdown(
+        "".join(f"<span class='chip'>{x['name']} · {x['amount']}</span>" for x in current[:8]) or "<span class='sub'>Noch keine Zutaten hinzugefügt.</span>",
+        unsafe_allow_html=True,
+    )
+
+    st.markdown('<div class="section-title">Rezeptvorschlag</div>', unsafe_allow_html=True)
+    c1, c2 = st.columns(2)
+    time = c1.selectbox("Zeit", ["Beliebig", "Unter 20 Min.", "Unter 30 Min.", "Unter 45 Min."])
+    veg = c2.toggle("Vegetarisch", False)
+
+    if st.toggle("Rezepte aus dem Internet einbeziehen", False) and current:
+        with st.spinner("Suche Rezepte …"):
+            found = []
+            for x in current[:3]:
+                found += online_search(x["name"])
+            with db() as c:
+                for n, ings, m, v, ins, src, img in found:
+                    c.execute(
+                        "INSERT OR IGNORE INTO recipes(name,ingredients,minutes,vegetarian,instructions,source,image) VALUES(?,?,?,?,?,?,?)",
+                        (n, json.dumps(ings, ensure_ascii=False), m, v, ins, src, img),
+                    )
+
+    have = {norm(x["name"]) for x in current}
+    staple = {norm(x) for x in get_staples()}
+    limit = {"Unter 20 Min.": 20, "Unter 30 Min.": 30, "Unter 45 Min.": 45}.get(time, 999)
+    ranked = []
+    for r in get_recipes():
+        if veg and not r["vegetarian"]:
             continue
-        if r.get("minutes") and r["minutes"] > time_limit:
+        if r["minutes"] and r["minutes"] > limit:
             continue
-        if minimal and len(r.get("ingredients", [])) > 8:
-            continue
-        scored.append((missing_count, r, missing))
-    scored.sort(key=lambda x:(x[0], x[1].get("minutes") or 999))
-    exact = [x for x in scored if x[0] == 0]
-    shown = exact if exact else scored
+        n, missing = score(r, have, staple)
+        ranked.append((n, r, missing))
+    ranked.sort(key=lambda x: (x[0], x[1]["minutes"] or 999))
+    exact = [x for x in ranked if x[0] == 0]
+    shown = exact if exact else ranked
+
+    if not exact and shown:
+        st.markdown('<div class="missing">Keine vollständigen Treffer – Vorschläge mit möglichst wenigen zusätzlichen Zutaten.</div>', unsafe_allow_html=True)
     if not shown:
-        st.info("Keine passenden Rezepte gefunden. Passe deine Filter an oder ergänze Zutaten.")
-    else:
-        if not exact:
-            st.info("Noch kein vollständiger Treffer – hier sind Rezepte mit möglichst wenigen zusätzlichen Zutaten.")
-        for missing_count, r, missing in shown[:6]:
-            st.markdown('<div class="recipe">', unsafe_allow_html=True)
-            title_col, heart_col = st.columns([5, 1])
-            title_col.markdown(f"**{r['name']}**")
-            is_fav = r["name"] in st.session_state.favorites
-            if heart_col.button("❤️" if is_fav else "♡", key=f"fav_{r['name']}"):
-                if is_fav: st.session_state.favorites.discard(r["name"])
-                else: st.session_state.favorites.add(r["name"])
-                st.rerun()
-            st.caption(f"⏱ {str(r.get('minutes') or '—')} Min. · {len(r.get('ingredients', []))} Zutaten · {r.get('source','Rezeptdatenbank')}")
-            if missing_count:
-                st.markdown("**Fehlt noch:** " + ", ".join(sorted(missing)))
-            else:
-                st.markdown("✅ Alles vorhanden")
-            with st.expander("Rezept ansehen"):
-                st.write(r.get("instructions","Keine Anleitung hinterlegt."))
-                st.write("**Zutaten:** " + ", ".join(r.get("ingredients", [])))
-                if r.get("source","").startswith("http"):
-                    st.link_button("Originalrezept öffnen", r["source"])
-            st.markdown('</div>', unsafe_allow_html=True)
+        st.info("Keine passenden Rezepte gefunden. Passe deine Filter an.")
+
+    for missing, r, extra in shown[:5]:
+        with st.container(border=True):
+            a, b = st.columns([1.15, 1.85], vertical_alignment="center")
+            with a:
+                st.image(r["image"] or DEFAULT_RECIPE_IMG, use_container_width=True)
+            with b:
+                st.markdown(f"<div class='recipe-name'>{r['name']}</div>", unsafe_allow_html=True)
+                st.markdown(f"<div class='meta'>◷ {r['minutes'] or '—'} Min. · {len(r['ingredients']) - missing}/{len(r['ingredients'])} Zutaten</div>", unsafe_allow_html=True)
+                if extra:
+                    st.markdown("<div class='missing'>Fehlt: " + ", ".join(extra) + "</div>", unsafe_allow_html=True)
+                else:
+                    st.caption("✓ Alle Zutaten vorhanden")
+
+            act1, act2 = st.columns([3, 1], vertical_alignment="center")
+            with act1:
+                if st.button("Rezept ansehen ›", key=f"view{r['id']}"):
+                    st.session_state.open_recipe = None if st.session_state.get("open_recipe") == r["id"] else r["id"]
+            with act2:
+                if st.button("♥" if r["fav"] else "♡", key=f"heart{r['id']}"):
+                    favorite(r["id"], not bool(r["fav"]))
+                    st.rerun()
+
+            if st.session_state.get("open_recipe") == r["id"]:
+                with st.expander("Zubereitung", expanded=True):
+                    st.write(r["instructions"])
+                    st.write("**Zutaten:** " + ", ".join(r["ingredients"]))
+                    if r["source"].startswith("http"):
+                        st.link_button("Originalrezept öffnen", r["source"])
 
 elif page == "Zutaten":
-    st.title("Meine Zutaten")
-    st.caption("Behalte den Überblick über deine Zutaten.")
-    query = st.text_input("🔎 Zutat suchen", placeholder="z. B. Tomate")
-    category = st.radio("Bereich", ["Alle","Gemüse","Obst","Kühlregal","Vorrat","Sonstiges"], horizontal=True)
-    for idx, item in enumerate(list(st.session_state.ingredients)):
-        if query and query.casefold() not in item["name"].casefold(): continue
-        if category != "Alle" and item.get("category") != category: continue
+    st.markdown('<div class="page-title">Meine Zutaten</div><div class="sub">Behalte den Überblick über deine Zutaten.</div>', unsafe_allow_html=True)
+    q = st.text_input("⌕ Zutat suchen", placeholder="Zutat suchen")
+    cat = st.radio("Bereich", ["Alle", "Gemüse", "Obst", "Kühlregal", "Vorrat"], horizontal=True, label_visibility="collapsed")
+
+    for x in ingredients():
+        if q and q.casefold() not in x["name"].casefold():
+            continue
+        if cat != "Alle" and cat != x["category"]:
+            continue
         with st.container(border=True):
-            c1,c2,c3 = st.columns([2.2,1.3,.5])
-            c1.markdown(f"**{item['name']}**")
-            c1.caption(item.get("category",""))
-            c2.caption(item["amount"])
-            if c3.button("🗑", key=f"del_{idx}"):
-                st.session_state.ingredients.pop(idx); st.rerun()
-    st.subheader("Zutat hinzufügen")
-    with st.form("add_form", clear_on_submit=True):
-        name = st.text_input("Zutat")
-        amount = st.text_input("Menge", value="Menge offen")
-        cat = st.selectbox("Bereich", ["Gemüse","Obst","Kühlregal","Vorrat","Sonstiges"])
+            a, b = st.columns([2.2, 1], vertical_alignment="center")
+            with a:
+                st.markdown(f"**{x['name']}**")
+                st.caption(f"{x['category']} · {x['amount']}")
+            with b:
+                btn_l, btn_r = st.columns(2)
+                if btn_l.button("✎", key=f"edit{x['id']}"):
+                    st.session_state.edit = x["id"]
+                if btn_r.button("✕", key=f"delete{x['id']}"):
+                    with db() as d:
+                        d.execute("DELETE FROM ingredients WHERE id=?", (x["id"],))
+                    st.rerun()
+
+        if st.session_state.get("edit") == x["id"]:
+            with st.form(f"editform{x['id']}"):
+                amt = st.text_input("Menge", x["amount"])
+                category = st.selectbox("Bereich", ["Gemüse", "Obst", "Kühlregal", "Vorrat", "Sonstiges"])
+                if st.form_submit_button("Speichern"):
+                    with db() as d:
+                        d.execute("UPDATE ingredients SET amount=?,category=? WHERE id=?", (amt, category, x["id"]))
+                    st.session_state.pop("edit", None)
+                    st.rerun()
+
+    with st.form("new", clear_on_submit=True):
+        n = st.text_input("Zutat hinzufügen", placeholder="z. B. Karotte")
+        amt = st.text_input("Menge", "Menge offen")
+        category = st.selectbox("Bereich", ["Gemüse", "Obst", "Kühlregal", "Vorrat", "Sonstiges"])
         if st.form_submit_button("＋ Zutat hinzufügen"):
-            if name.strip():
-                add_ingredient(name, amount, cat); st.success("Hinzugefügt."); st.rerun()
-            else: st.warning("Bitte einen Namen eingeben.")
-    st.divider()
-    st.subheader("Immer vorrätig")
+            if n.strip():
+                add_ing(n, amt, category)
+                st.rerun()
+
+    st.markdown('<div class="section-title">Immer vorrätig</div>', unsafe_allow_html=True)
     st.caption("Diese Zutaten gelten bei der Rezeptsuche als vorhanden.")
-    staples = ["Salz","Öl","Zucker","Pfeffer","Mehl","Essig","Gewürze"]
-    for staple in staples:
-        checked = staple in st.session_state.always
-        if st.checkbox(staple, value=checked, key=f"staple_{staple}"):
-            if staple not in st.session_state.always: st.session_state.always.append(staple)
-        elif staple in st.session_state.always:
-            st.session_state.always.remove(staple)
+    active_staples = set(get_staples())
+    for s in ["Salz", "Öl", "Zucker", "Pfeffer", "Mehl", "Essig", "Gewürze"]:
+        on = st.toggle(s, value=s in active_staples, key=f"staple{s}")
+        with db() as d:
+            d.execute("UPDATE staples SET enabled=? WHERE name=?", (int(on), s))
 
 elif page == "Favoriten":
-    st.title("Meine Favoriten")
-    st.caption("Deine liebsten Rezepte auf einen Blick.")
-    recipes = load_db()
-    favorites = [r for r in recipes if r["name"] in st.session_state.favorites]
-    if not favorites:
-        st.info("Noch keine Favoriten. Speichere Rezepte über das Herz in der Rezeptliste.")
-    for r in favorites:
+    st.markdown('<div class="page-title">Meine Favoriten</div><div class="sub">Deine liebsten Rezepte auf einen Blick.</div>', unsafe_allow_html=True)
+    favs = [r for r in get_recipes() if r["fav"]]
+    if not favs:
+        st.info("Noch keine Favoriten. Speichere Rezepte mit dem Herzsymbol.")
+    for r in favs:
         with st.container(border=True):
-            st.markdown(f"**❤️ {r['name']}**")
-            st.caption(f"⏱ {r.get('minutes','—')} Min.")
-            with st.expander("Rezept ansehen"):
-                st.write(r.get("instructions",""))
-                st.write(", ".join(r.get("ingredients",[])))
+            a, b = st.columns([1.15, 1.85], vertical_alignment="center")
+            with a:
+                st.image(r["image"] or DEFAULT_RECIPE_IMG, use_container_width=True)
+            with b:
+                st.markdown(f"<div class='recipe-name'>{r['name']}</div><div class='meta'>◷ {r['minutes'] or '—'} Min.</div>", unsafe_allow_html=True)
+            act1, act2 = st.columns(2, vertical_alignment="center")
+            with act1:
+                if st.button("Rezept ansehen", key=f"fview{r['id']}"):
+                    st.session_state.favopen = None if st.session_state.get("favopen") == r["id"] else r["id"]
+            with act2:
+                if st.button("♥ Entfernen", key=f"fdel{r['id']}"):
+                    favorite(r["id"], False)
+                    st.rerun()
+            if st.session_state.get("favopen") == r["id"]:
+                st.write(r["instructions"])
+                st.write("**Zutaten:** " + ", ".join(r["ingredients"]))
 
 else:
-    st.title("Profil & Einstellungen")
-    st.caption("Verwalte deine Einstellungen und Präferenzen.")
-    st.markdown("### 🥬 Hallo!")
-    st.write("Gemeinsam retten wir Lebensmittel.")
-    st.markdown("### KI-Zutaten-Erkennung")
-    st.write("Modelltyp: Teachable Machine – Bildklassifikation, eine Zutat pro Bild.")
-    st.write("Modellstatus: " + ("bereit" if (MODEL_DIR / "keras_model.h5").exists() and (MODEL_DIR / "labels.txt").exists() else "Modell-Dateien fehlen"))
-    st.markdown("### Daten & Datenschutz")
-    st.write("Deine Zutatenliste und die lokale Rezeptdatenbank liegen in dieser App-Instanz. Für die optionale Online-Suche werden Zutatenbegriffe an TheMealDB übermittelt.")
-    st.markdown("### Dein Beitrag")
-    total = len(st.session_state.ingredients)
-    st.metric("Zutaten aktuell erfasst", total)
-    st.success("Jede verwendete Restzutat hilft, Lebensmittelverschwendung zu vermeiden. 🌱")
+    st.markdown('<div class="page-title">Profil & Einstellungen</div><div class="sub">Verwalte deine Einstellungen und Präferenzen.</div>', unsafe_allow_html=True)
+    with st.container(border=True):
+        st.markdown("### 👤 Hallo!")
+        st.caption("Gemeinsam retten wir Lebensmittel.")
+    for title, desc in [
+        ("♧ Ernährungsweise", "Vegetarische Rezeptvorschläge"),
+        ("♡ Unverträglichkeiten", "Einstellungen für Unverträglichkeiten"),
+        ("▣ Immer vorrätige Zutaten", "Verwalte deine Vorratszutaten im Bereich Zutaten"),
+        ("◷ Standard-Portionen", "Portionen für Rezeptvorschläge"),
+        ("✧ KI-Zutaten-Erkennung", "Teachable Machine – eine Zutat pro Bild"),
+        ("♙ Datenschutz & Kamera", "Kamera- und Datenhinweise"),
+    ]:
+        with st.expander(title):
+            st.write(desc)
+    with st.container(border=True):
+        st.markdown("**Dein Beitrag**")
+        st.markdown("<div style='font-size:25px'>🌱</div>", unsafe_allow_html=True)
+        st.markdown(f"**{len(ingredients())} Zutaten erfasst**")
+        st.caption("Danke, dass du Lebensmittel rettest.")
 
-st.markdown("<div style='text-align:center;color:#8b978f;font-size:.7rem;padding-top:1rem'>Resteküche · Weniger wegwerfen, lecker kochen 🌱</div>", unsafe_allow_html=True)
+nav = [("Start", "⌂"), ("Zutaten", "♜"), ("Favoriten", "♡"), ("Profil", "♙")]
+html = "".join(
+    f'<a target="_self" class="{"active" if page == n else ""}" href="?seite={n}"><span class="ico">{ico}</span><span>{n}</span></a>'
+    for n, ico in nav
+)
+st.markdown('<div class="bottom-nav">' + html + "</div>", unsafe_allow_html=True)
