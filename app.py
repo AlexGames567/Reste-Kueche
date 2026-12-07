@@ -1,4 +1,4 @@
-import json, re, sqlite3
+import io, json, re, sqlite3
 from pathlib import Path
 from contextlib import contextmanager
 import numpy as np
@@ -11,6 +11,12 @@ DB = ROOT / "data" / "restekueche.sqlite3"
 MODEL = ROOT / "models"
 TM_SIZE = (224, 224)
 API = "https://www.themealdb.com/api/json/v1/1"
+HF_REPO = "Alas-V/ConvNeXt-Food-CLF-75"
+HF_URL = "https://huggingface.co/Alas-V/ConvNeXt-Food-CLF-75"
+HF_API_URLS = [
+    f"https://router.huggingface.co/hf-inference/models/{HF_REPO}",
+    f"https://api-inference.huggingface.co/models/{HF_REPO}",
+]
 
 RECIPE_IMAGES = {
     "Shakshuka mit Spinat": "https://images.unsplash.com/photo-1590412200988-a436970781fa?auto=format&fit=crop&w=800&q=80",
@@ -262,6 +268,20 @@ def db():
         c.close()
 
 
+def get_setting(key, default=""):
+    with db() as c:
+        row = c.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+    return row["value"] if row and row["value"] is not None else default
+
+
+def set_setting(key, value):
+    with db() as c:
+        c.execute(
+            "INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            (key, value),
+        )
+
+
 def init():
     with db() as c:
         c.executescript("""
@@ -288,6 +308,8 @@ def init():
             c.execute("UPDATE recipes SET image=? WHERE name=? AND (image IS NULL OR image='')", (img, name))
         for s in ["Salz", "Öl", "Zucker", "Pfeffer", "Mehl", "Essig", "Gewürze"]:
             c.execute("INSERT OR IGNORE INTO staples VALUES(?,?)", (s, int(s in ["Salz", "Öl", "Zucker"])))
+        c.execute("INSERT OR IGNORE INTO settings(key,value) VALUES('ai_mode','local')")
+        c.execute("INSERT OR IGNORE INTO settings(key,value) VALUES('hf_token','')")
 
 
 init()
@@ -324,7 +346,7 @@ def favorite(rid, on):
             c.execute("DELETE FROM favorites WHERE recipe_id=?", (rid,))
 
 
-def classify(im):
+def classify_local(im):
     mf = MODEL / "keras_model.h5"
     lf = MODEL / "labels.txt"
     if not mf.exists() or not lf.exists():
@@ -339,6 +361,45 @@ def classify(im):
         return labels[idx], float(pred[idx]), None
     except Exception as e:
         return None, None, str(e)
+
+
+def classify_huggingface(im):
+    buf = io.BytesIO()
+    im.convert("RGB").save(buf, format="JPEG", quality=90)
+    payload = buf.getvalue()
+    token = get_setting("hf_token", "").strip()
+    headers = {"Content-Type": "image/jpeg"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+
+    last_err = "Keine Antwort von Hugging Face erhalten."
+    for url in HF_API_URLS:
+        try:
+            resp = requests.post(url, headers=headers, data=payload, timeout=25)
+            if resp.status_code == 503:
+                last_err = "Das Hugging-Face-Modell wird gerade geladen. Bitte in einigen Sekunden erneut versuchen."
+                continue
+            if resp.status_code in (401, 403):
+                return None, None, "Hugging-Face-Zugriff abgelehnt. Bitte prüfe ggf. deinen API-Token unter Profil."
+            resp.raise_for_status()
+            data = resp.json()
+            if isinstance(data, dict) and data.get("error"):
+                last_err = str(data["error"])
+                continue
+            if isinstance(data, list) and data:
+                top = max(data, key=lambda item: float(item.get("score", 0.0)))
+                label = str(top.get("label", "Unbekannt")).replace("_", " ").strip()
+                score_val = float(top.get("score", 0.0))
+                return label, score_val, None
+        except requests.RequestException as e:
+            last_err = f"Verbindungsfehler zu Hugging Face: {e}"
+    return None, None, last_err
+
+
+def classify(im):
+    if get_setting("ai_mode", "local") == "huggingface":
+        return classify_huggingface(im)
+    return classify_local(im)
 
 
 def online_search(ing):
@@ -385,9 +446,11 @@ if page not in ["Start", "Zutaten", "Favoriten", "Profil"]:
 st.markdown('<div class="brand">Resteküche</div>', unsafe_allow_html=True)
 
 if page == "Start":
+    active_mode = get_setting("ai_mode", "local")
+    mode_hint = "Hugging Face (ConvNeXt-Food-CLF-75)" if active_mode == "huggingface" else "Lokale KI (Teachable Machine)"
     st.markdown(
         '<div class="page-title" style="text-align:center">Was ist noch da?</div>'
-        '<div class="sub" style="text-align:center">Fotografiere deine Zutaten und lasse dir passende Rezepte vorschlagen.</div>',
+        f'<div class="sub" style="text-align:center">Fotografiere deine Zutaten und lasse dir passende Rezepte vorschlagen · Aktive KI: {mode_hint}</div>',
         unsafe_allow_html=True,
     )
     st.markdown(
@@ -404,12 +467,13 @@ if page == "Start":
 
     if pics and st.button("Zutaten erkennen", key="detect_btn"):
         st.session_state.predictions = []
-        for im in pics:
-            name, conf, err = classify(im)
-            if err:
-                st.error(err)
-                break
-            st.session_state.predictions.append((name, conf))
+        with st.spinner("Analysiere Bilder …"):
+            for im in pics:
+                name, conf, err = classify(im)
+                if err:
+                    st.error(err)
+                    break
+                st.session_state.predictions.append((name, conf))
 
     for i, (name, conf) in enumerate(st.session_state.get("predictions", [])):
         with st.container(border=True):
@@ -575,16 +639,43 @@ else:
     with st.container(border=True):
         st.markdown("### 👤 Hallo!")
         st.caption("Gemeinsam retten wir Lebensmittel.")
+
     for title, desc in [
         ("♧ Ernährungsweise", "Vegetarische Rezeptvorschläge"),
         ("♡ Unverträglichkeiten", "Einstellungen für Unverträglichkeiten"),
         ("▣ Immer vorrätige Zutaten", "Verwalte deine Vorratszutaten im Bereich Zutaten"),
         ("◷ Standard-Portionen", "Portionen für Rezeptvorschläge"),
-        ("✧ KI-Zutaten-Erkennung", "Teachable Machine – eine Zutat pro Bild"),
         ("♙ Datenschutz & Kamera", "Kamera- und Datenhinweise"),
     ]:
         with st.expander(title):
             st.write(desc)
+
+    current_mode = get_setting("ai_mode", "local")
+    with st.expander("✧ KI-Zutaten-Erkennung", expanded=True):
+        mode_labels = ["Lokale KI (Teachable Machine)", "Hugging Face (ConvNeXt-Food-CLF-75)"]
+        selected_label = st.radio(
+            "KI-Modell auswählen",
+            mode_labels,
+            index=1 if current_mode == "huggingface" else 0,
+            key="ai_mode_radio",
+        )
+        new_mode = "huggingface" if selected_label.startswith("Hugging Face") else "local"
+        if new_mode != current_mode:
+            set_setting("ai_mode", new_mode)
+            st.session_state.pop("predictions", None)
+            st.success("KI-Modus aktualisiert.")
+
+        st.caption(f"Modell-URL: {HF_URL}")
+        token_input = st.text_input(
+            "Optionaler Hugging-Face-Token (hf_...)",
+            value=get_setting("hf_token", ""),
+            type="password",
+            key="hf_token_input",
+        )
+        if st.button("KI-Einstellungen speichern", key="save_ai_btn"):
+            set_setting("hf_token", token_input.strip())
+            st.success("Einstellungen gespeichert.")
+
     with st.container(border=True):
         st.markdown("**Dein Beitrag**")
         st.markdown("<div style='font-size:25px'>🌱</div>", unsafe_allow_html=True)
