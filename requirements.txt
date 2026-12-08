@@ -5,10 +5,4 @@ numpy==1.23.5
 Pillow==10.4.0
 requests==2.32.3
 torch
-open_clip
-re
-sqlite3
-pathlib
-PIL
-contextlib
-json
+open_clip_torch
