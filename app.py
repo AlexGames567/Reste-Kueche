@@ -1317,6 +1317,12 @@ if page == "Start":
                 else:
                     st.caption("✓ Alle Zutaten vorhanden")
 
+            # Etwas Luft unter der Zutatenliste innerhalb der Rezeptkarte.
+            st.markdown(
+                "<div style='height: 18px;'></div>",
+                unsafe_allow_html=True,
+            )
+
             action1, action2 = st.columns(
                 [3, 1],
                 vertical_alignment="center",
@@ -1802,20 +1808,8 @@ else:
         )
 
     # --------------------------------------------------------
-    # VORRAT UND DATENSCHUTZ
+    # DATENSCHUTZ
     # --------------------------------------------------------
-    with st.container(border=True):
-        st.markdown("**▣ Immer vorrätige Zutaten**")
-        st.write(
-            "Diese Zutaten gelten bei der Rezeptsuche als vorhanden. "
-            "Du kannst sie direkt im Bereich „Zutaten“ ein- oder ausschalten."
-        )
-        active_staples = get_staples()
-        st.caption(
-            "Aktuell als Vorrat markiert: "
-            + (", ".join(active_staples) if active_staples else "keine")
-        )
-
     with st.container(border=True):
         st.markdown("**♙ Datenschutz & Kamera**")
         st.write(
