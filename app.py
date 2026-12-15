@@ -1317,11 +1317,6 @@ if page == "Start":
                 else:
                     st.caption("✓ Alle Zutaten vorhanden")
 
-            # Etwas Luft unter der Zutatenliste innerhalb der Rezeptkarte.
-            st.markdown(
-                "<div style='height: 18px;'></div>",
-                unsafe_allow_html=True,
-            )
 
             action1, action2 = st.columns(
                 [3, 1],
