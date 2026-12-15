@@ -287,7 +287,7 @@ div[data-testid="stVerticalBlockBorderWrapper"] * {
     padding: 7px 10px;
     border-radius: 9px;
     font-size: 11px;
-    margin: 6px 0;
+    margin: 6px 0 18px;
 }
 
 div[data-testid="stExpander"] {
