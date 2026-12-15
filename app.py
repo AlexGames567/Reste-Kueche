@@ -231,6 +231,33 @@ div[data-testid="stVerticalBlockBorderWrapper"] * {
     color: var(--muted) !important;
 }
 
+/* Schalter: AUS-Zustand klar vom Hintergrund abheben */
+[data-testid="stToggle"] [role="switch"] {
+    min-width: 46px !important;
+    height: 26px !important;
+    border: 2px solid #68756d !important;
+    background: #d7ddd8 !important;
+    box-shadow: inset 0 0 0 1px rgba(32,61,50,.08) !important;
+}
+[data-testid="stToggle"] [role="switch"][aria-checked="false"] {
+    background: #d7ddd8 !important;
+    border-color: #68756d !important;
+}
+[data-testid="stToggle"] [role="switch"][aria-checked="true"] {
+    background: #174d3c !important;
+    border-color: #174d3c !important;
+}
+[data-testid="stToggle"] [role="switch"]::after {
+    background: #ffffff !important;
+    box-shadow: 0 1px 4px rgba(0,0,0,.28) !important;
+}
+[data-testid="stToggle"] label,
+[data-testid="stToggle"] label p {
+    color: #203d32 !important;
+    font-weight: 600 !important;
+}
+
+
 .recipe-name {
     font: 700 15px 'Playfair Display', serif;
     color: var(--green) !important;
@@ -522,6 +549,14 @@ def set_setting(key, value):
             """,
             (key, str(value)),
         )
+
+
+def get_json_setting(key, default):
+    """Lädt eine Profileinstellung, die als JSON gespeichert wurde."""
+    try:
+        return json.loads(get_setting(key, json.dumps(default, ensure_ascii=False)))
+    except (TypeError, ValueError):
+        return default
 
 
 # ============================================================
@@ -1168,9 +1203,46 @@ if page == "Start":
 
     ranked = []
 
+    profile_diet = get_setting("diet_preference", "Alles")
+    profile_intolerances = get_json_setting("intolerances", [])
+
+    # Zutaten, anhand derer vegane Rezepte konservativ herausgefiltert werden.
+    animal_products = {
+        "ei", "eier", "milch", "käse", "feta", "joghurt", "butter",
+        "sahne", "quark", "honig", "fleisch", "hähnchen", "rind",
+        "schwein", "fisch", "thunfisch", "garnelen"
+    }
+    intolerance_terms = {
+        "Gluten": ("gluten", "mehl", "nudel", "brot", "weizen", "gerste", "roggen"),
+        "Laktose": ("milch", "käse", "feta", "joghurt", "sahne", "quark", "butter"),
+        "Nüsse": ("nuss", "mandel", "haselnuss", "walnuss", "cashew", "erdnuss"),
+        "Soja": ("soja", "tofu", "sojasauce"),
+        "Eier": ("ei", "eier"),
+    }
+
     for recipe in get_recipes():
 
+        ingredient_names = [norm(item) for item in recipe["ingredients"]]
+
         if vegetarian_filter and not recipe["vegetarian"]:
+            continue
+        if profile_diet == "Vegetarisch" and not recipe["vegetarian"]:
+            continue
+        if profile_diet == "Vegan" and any(
+            any(term in ingredient for term in animal_products)
+            for ingredient in ingredient_names
+        ):
+            continue
+        excluded_terms = tuple(
+            term
+            for intolerance in profile_intolerances
+            for term in intolerance_terms.get(intolerance, ())
+        )
+        if excluded_terms and any(
+            term in ingredient
+            for ingredient in ingredient_names
+            for term in excluded_terms
+        ):
             continue
 
         if recipe["minutes"] and recipe["minutes"] > time_limit:
@@ -1244,7 +1316,8 @@ if page == "Start":
                     f"<div class='meta'>◷ "
                     f"{recipe['minutes'] or '—'} Min. · "
                     f"{len(recipe['ingredients']) - missing_count}/"
-                    f"{len(recipe['ingredients'])} Zutaten</div>",
+                    f"{len(recipe['ingredients'])} Zutaten · "
+                    f"{get_setting('servings', '2')} Portionen</div>",
                     unsafe_allow_html=True,
                 )
 
@@ -1588,177 +1661,201 @@ else:
 
     st.markdown(
         '<div class="page-title">Profil & Einstellungen</div>'
-        '<div class="sub">Verwalte deine Einstellungen und Präferenzen.</div>',
+        '<div class="sub">Deine Angaben werden lokal in der App gespeichert '
+        'und bei Rezeptvorschlägen berücksichtigt.</div>',
         unsafe_allow_html=True,
     )
 
+    # --------------------------------------------------------
+    # PROFILÜBERSICHT
+    # --------------------------------------------------------
     with st.container(border=True):
-        st.markdown("### 👤 Hallo!")
-        st.caption("Gemeinsam retten wir Lebensmittel.")
+        st.markdown("### 👤 Dein Profil")
+        profile_name = st.text_input(
+            "Wie möchtest du angesprochen werden?",
+            value=get_setting("profile_name", ""),
+            placeholder="Dein Name",
+            key="profile_name_input",
+        )
+        if profile_name != get_setting("profile_name", ""):
+            set_setting("profile_name", profile_name.strip())
+        greeting_name = profile_name.strip() or "Hallo!"
+        st.caption(f"Schön, dass du dabei bist, {greeting_name} 🌱")
 
     # --------------------------------------------------------
     # KI-MODELL AUSWÄHLEN
     # --------------------------------------------------------
-
     with st.container(border=True):
-
         st.markdown("**✧ KI-Zutaten-Erkennung**")
-
         st.write(
-            "Wähle aus, welches Modell für die "
-            "Erkennung deiner Zutaten verwendet werden soll."
+            "Wähle aus, welches Modell für die Erkennung deiner Zutaten "
+            "verwendet werden soll."
         )
 
         model_options = {
             "Vorhandenes Keras-Modell (keras_model.h5)": "keras",
             "OpenCLIP (lokales KI-Modell)": "openclip",
         }
-
-        current_model = get_setting(
-            "recognition_model",
-            DEFAULT_MODEL,
-        )
-
+        current_model = get_setting("recognition_model", DEFAULT_MODEL)
         if current_model not in ["keras", "openclip"]:
             current_model = DEFAULT_MODEL
 
         option_labels = list(model_options.keys())
-
         current_label = next(
-            label
-            for label, value in model_options.items()
+            label for label, value in model_options.items()
             if value == current_model
         )
-
         selected_label = st.selectbox(
             "Modell auswählen",
             option_labels,
             index=option_labels.index(current_label),
             key="profile_model_selector",
         )
-
         selected_model = model_options[selected_label]
 
-        # Nur speichern, wenn sich die Auswahl geändert hat.
         if selected_model != current_model:
-
-            set_setting(
-                "recognition_model",
-                selected_model,
-            )
-
-            st.success(
-                "Deine Modellauswahl wurde gespeichert."
-            )
-
+            set_setting("recognition_model", selected_model)
+            st.success("Deine Modellauswahl wurde gespeichert.")
             st.rerun()
 
-        # Statusanzeige für das aktive Modell.
         if selected_model == "keras":
-
-            st.success(
-                "Aktiv: Vorhandenes Keras-Modell"
-            )
-
-            st.caption(
-                "Verwendete Datei: models/keras_model.h5"
-            )
-
-            st.caption(
-                "Die Klassen werden aus models/labels.txt gelesen."
-            )
-
+            st.success("Aktiv: Vorhandenes Keras-Modell")
+            st.caption("Verwendete Datei: models/keras_model.h5")
+            st.caption("Die Klassen werden aus models/labels.txt gelesen.")
             if not (MODEL / "keras_model.h5").exists():
-                st.error(
-                    "Die Datei models/keras_model.h5 wurde nicht gefunden."
-                )
-
+                st.error("Die Datei models/keras_model.h5 wurde nicht gefunden.")
             if not (MODEL / "labels.txt").exists():
-                st.error(
-                    "Die Datei models/labels.txt wurde nicht gefunden."
-                )
-
+                st.error("Die Datei models/labels.txt wurde nicht gefunden.")
         else:
-
-            st.success(
-                "Aktiv: OpenCLIP"
-            )
-
+            st.success("Aktiv: OpenCLIP")
+            st.caption("OpenCLIP verwendet das Modell ViT-B-32.")
             st.caption(
-                "OpenCLIP verwendet das Modell ViT-B-32."
+                "Die Zutatenklassen kommen aus models/labels.txt. "
+                "Fehlt die Datei, wird eine eingebaute Zutatenliste verwendet."
             )
-
-            st.caption(
-                "Die Zutatenklassen werden aus models/labels.txt "
-                "gelesen. Falls diese Datei fehlt, wird eine "
-                "eingebaute Zutatenliste verwendet."
-            )
-
             st.info(
-                "Beim ersten Einsatz muss OpenCLIP seine "
-                "Modelldateien herunterladen. Danach läuft die "
-                "Bilderkennung lokal und benötigt keinen "
-                "API-Schlüssel und keinen Login."
+                "Beim ersten Einsatz lädt OpenCLIP seine Modellgewichte "
+                "herunter. Danach läuft die Bilderkennung lokal."
             )
 
         st.caption(
-            "Hinweis: Die Erkennung ist eine Einschätzung. "
-            "Bitte kontrolliere die vorgeschlagene Zutat vor "
-            "dem Speichern."
+            "Die Erkennung ist eine Einschätzung. Bitte kontrolliere "
+            "die vorgeschlagene Zutat vor dem Speichern."
         )
 
     # --------------------------------------------------------
-    # WEITERE PROFILBEREICHE
+    # ERNÄHRUNGSWEISE – wirkt sich auf Rezeptvorschläge aus
     # --------------------------------------------------------
-
-    with st.expander("♧ Ernährungsweise"):
-        st.write(
-            "Vegetarische Rezeptvorschläge"
+    with st.container(border=True):
+        st.markdown("**♧ Ernährungsweise**")
+        diet_options = ["Alles", "Vegetarisch", "Vegan"]
+        current_diet = get_setting("diet_preference", "Alles")
+        if current_diet not in diet_options:
+            current_diet = "Alles"
+        selected_diet = st.selectbox(
+            "Welche Ernährungsweise bevorzugst du?",
+            diet_options,
+            index=diet_options.index(current_diet),
+            key="profile_diet",
+        )
+        if selected_diet != current_diet:
+            set_setting("diet_preference", selected_diet)
+        st.caption(
+            "Diese Einstellung filtert die Rezeptvorschläge auf der Startseite. "
+            "Die vegane Prüfung erfolgt anhand der erkannten Zutaten."
         )
 
-    with st.expander("♡ Unverträglichkeiten"):
-        st.write(
-            "Einstellungen für Unverträglichkeiten"
+    # --------------------------------------------------------
+    # UNVERTRÄGLICHKEITEN – schließen Rezepte mit Treffer aus
+    # --------------------------------------------------------
+    with st.container(border=True):
+        st.markdown("**♡ Unverträglichkeiten & Ausschlüsse**")
+        intolerance_options = ["Gluten", "Laktose", "Nüsse", "Soja", "Eier"]
+        saved_intolerances = get_json_setting("intolerances", [])
+        selected_intolerances = st.multiselect(
+            "Diese Zutaten soll ich vermeiden:",
+            intolerance_options,
+            default=[
+                item for item in saved_intolerances
+                if item in intolerance_options
+            ],
+            key="profile_intolerances",
+        )
+        if selected_intolerances != saved_intolerances:
+            set_setting(
+                "intolerances",
+                json.dumps(selected_intolerances, ensure_ascii=False),
+            )
+        st.caption(
+            "Rezepte, deren Zutatenliste zu einer Auswahl passt, werden "
+            "bei den Vorschlägen ausgeblendet. Bitte Zutatenlisten trotzdem prüfen."
         )
 
-    with st.expander("▣ Immer vorrätige Zutaten"):
-        st.write(
-            "Verwalte deine Vorratszutaten im Bereich Zutaten."
+    # --------------------------------------------------------
+    # PORTIONEN – werden in Rezeptvorschlägen angezeigt
+    # --------------------------------------------------------
+    with st.container(border=True):
+        st.markdown("**▣ Standard-Portionen**")
+        serving_options = ["1", "2", "3", "4", "5", "6"]
+        current_servings = get_setting("servings", "2")
+        if current_servings not in serving_options:
+            current_servings = "2"
+        selected_servings = st.selectbox(
+            "Für wie viele Personen kochst du normalerweise?",
+            serving_options,
+            index=serving_options.index(current_servings),
+            format_func=lambda value: f"{value} Portion" if value == "1"
+            else f"{value} Portionen",
+            key="profile_servings",
+        )
+        if selected_servings != current_servings:
+            set_setting("servings", selected_servings)
+        st.caption(
+            "Die Portionszahl wird bei Rezeptvorschlägen angezeigt. "
+            "Die angegebenen Zutatenmengen werden derzeit nicht automatisch skaliert."
         )
 
-    with st.expander("◷ Standard-Portionen"):
+    # --------------------------------------------------------
+    # VORRAT UND DATENSCHUTZ
+    # --------------------------------------------------------
+    with st.container(border=True):
+        st.markdown("**▣ Immer vorrätige Zutaten**")
         st.write(
-            "Portionen für Rezeptvorschläge"
+            "Diese Zutaten gelten bei der Rezeptsuche als vorhanden. "
+            "Du kannst sie direkt im Bereich „Zutaten“ ein- oder ausschalten."
         )
+        active_staples = get_staples()
+        st.caption(
+            "Aktuell als Vorrat markiert: "
+            + (", ".join(active_staples) if active_staples else "keine")
+        )
+        if st.button("Vorratszutaten verwalten", key="profile_staples_link"):
+            st.query_params["seite"] = "Zutaten"
+            st.rerun()
 
-    with st.expander("♙ Datenschutz & Kamera"):
+    with st.container(border=True):
+        st.markdown("**♙ Datenschutz & Kamera**")
         st.write(
-            "Die Bilderkennung wird lokal auf deinem Gerät "
-            "bzw. deinem Server ausgeführt. OpenCLIP benötigt "
-            "beim ersten Einsatz eine Internetverbindung, "
-            "um die Modellgewichte herunterzuladen."
+            "Kamerabilder werden in dieser App nur zur Erkennung verarbeitet "
+            "und nicht in der Zutaten-Datenbank gespeichert."
+        )
+        st.caption(
+            "OpenCLIP benötigt beim ersten Einsatz eine Internetverbindung, "
+            "um die Modellgewichte herunterzuladen. Die anschließende "
+            "Bilderkennung läuft lokal auf dem Server."
         )
 
     # --------------------------------------------------------
     # STATISTIK
     # --------------------------------------------------------
-
     with st.container(border=True):
-
         st.markdown("**Dein Beitrag**")
-
         st.markdown(
             "<div style='font-size:25px'>🌱</div>",
             unsafe_allow_html=True,
         )
-
-        st.markdown(
-            f"**{len(ingredients())} Zutaten erfasst**"
-        )
-
-        st.caption(
-            "Danke, dass du Lebensmittel rettest."
-        )
+        st.markdown(f"**{len(ingredients())} Zutaten erfasst**")
+        st.caption("Danke, dass du Lebensmittel rettest.")
 
 
 # ============================================================
