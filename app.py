@@ -287,7 +287,7 @@ div[data-testid="stVerticalBlockBorderWrapper"] * {
     padding: 7px 10px;
     border-radius: 9px;
     font-size: 11px;
-    margin: 6px 0;
+    margin: 6px 0 18px;
 }
 
 div[data-testid="stExpander"] {
@@ -1317,6 +1317,7 @@ if page == "Start":
                 else:
                     st.caption("✓ Alle Zutaten vorhanden")
 
+
             action1, action2 = st.columns(
                 [3, 1],
                 vertical_alignment="center",
@@ -1802,20 +1803,8 @@ else:
         )
 
     # --------------------------------------------------------
-    # VORRAT UND DATENSCHUTZ
+    # DATENSCHUTZ
     # --------------------------------------------------------
-    with st.container(border=True):
-        st.markdown("**▣ Immer vorrätige Zutaten**")
-        st.write(
-            "Diese Zutaten gelten bei der Rezeptsuche als vorhanden. "
-            "Du kannst sie direkt im Bereich „Zutaten“ ein- oder ausschalten."
-        )
-        active_staples = get_staples()
-        st.caption(
-            "Aktuell als Vorrat markiert: "
-            + (", ".join(active_staples) if active_staples else "keine")
-        )
-
     with st.container(border=True):
         st.markdown("**♙ Datenschutz & Kamera**")
         st.write(
