@@ -886,6 +886,7 @@ def classify(image):
 # ONLINE-REZEPT-SUCHE
 # ============================================================
 
+@st.cache_data(ttl=3600, show_spinner=False)
 def online_search(ingredient):
     try:
         meals = requests.get(
@@ -1050,9 +1051,7 @@ if page == "Start":
     ):
 
         with st.container(border=True):
-            st.markdown(
-                f"**{name}** · {confidence:.0%} Sicherheit"
-            )
+            st.markdown(f"**{name}**")
 
             col1, col2 = st.columns(2)
 
@@ -1135,17 +1134,14 @@ if page == "Start":
         False,
     )
 
-    online_enabled = st.toggle(
-        "Rezepte aus dem Internet einbeziehen",
-        False,
-    )
-
-    if online_enabled and current:
-        with st.spinner("Suche Rezepte ..."):
+    # Online-Rezepte werden automatisch anhand der vorhandenen Zutaten gesucht.
+    # Die Suche ist gecacht, damit nicht bei jedem Streamlit-Neuladen erneut
+    # dieselben API-Anfragen gestellt werden.
+    if current:
+        with st.spinner("Suche passende Rezepte aus dem Internet ..."):
             found = []
-
             for item in current[:3]:
-                found += online_search(item["name"])
+                found.extend(online_search(item["name"]))
 
             with db() as c:
                 for (
@@ -1157,26 +1153,16 @@ if page == "Start":
                     source,
                     image,
                 ) in found:
-
                     c.execute(
                         """
                         INSERT OR IGNORE INTO recipes(
-                            name,
-                            ingredients,
-                            minutes,
-                            vegetarian,
-                            instructions,
-                            source,
-                            image
-                        )
-                        VALUES(?,?,?,?,?,?,?)
+                            name, ingredients, minutes, vegetarian,
+                            instructions, source, image
+                        ) VALUES(?,?,?,?,?,?,?)
                         """,
                         (
                             name,
-                            json.dumps(
-                                recipe_ingredients,
-                                ensure_ascii=False,
-                            ),
+                            json.dumps(recipe_ingredients, ensure_ascii=False),
                             minutes,
                             vegetarian,
                             instructions,
@@ -1829,9 +1815,6 @@ else:
             "Aktuell als Vorrat markiert: "
             + (", ".join(active_staples) if active_staples else "keine")
         )
-        if st.button("Vorratszutaten verwalten", key="profile_staples_link"):
-            st.query_params["seite"] = "Zutaten"
-            st.rerun()
 
     with st.container(border=True):
         st.markdown("**♙ Datenschutz & Kamera**")
