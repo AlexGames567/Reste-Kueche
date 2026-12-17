@@ -642,57 +642,109 @@ def favorite(recipe_id, enabled):
 
 def read_labels():
     """
-    Liest die Klassen aus models/labels.txt.
-
-    Wenn keine labels.txt existiert, wird für OpenCLIP
-    eine eingebaute Zutatenliste verwendet.
+    Liest ausschließlich die Klassen des Teachable-Machine/Keras-Modells
+    aus models/labels.txt.
     """
 
     label_file = MODEL / "labels.txt"
 
-    if label_file.exists():
-        labels = [
-            re.sub(r"^\\d+\\s+", "", line.strip())
-            for line in label_file.read_text(
-                encoding="utf-8"
-            ).splitlines()
-            if line.strip()
-        ]
-
-        if labels:
-            return labels
+    if not label_file.exists():
+        return []
 
     return [
-        "Apfel",
-        "Banane",
-        "Birne",
-        "Orange",
-        "Zitrone",
-        "Tomate",
-        "Kartoffel",
-        "Karotte",
-        "Paprika",
-        "Gurke",
-        "Zucchini",
-        "Brokkoli",
-        "Blumenkohl",
-        "Spinat",
-        "Salat",
-        "Zwiebel",
-        "Knoblauch",
-        "Pilze",
-        "Avocado",
-        "Erdbeere",
-        "Trauben",
-        "Ei",
-        "Käse",
-        "Milch",
-        "Joghurt",
-        "Brot",
-        "Reis",
-        "Nudeln",
+        re.sub(r"^\\d+\\s+", "", line.strip())
+        for line in label_file.read_text(
+            encoding="utf-8"
+        ).splitlines()
+        if line.strip()
     ]
 
+
+# OpenCLIP besitzt keine fest eingebauten Klassen. Es vergleicht ein Bild
+# mit Textbeschreibungen. Deshalb erhält OpenCLIP hier eine eigene,
+# von labels.txt unabhängige Zutaten-Auswahlliste.
+OPENCLIP_DEFAULT_LABELS = [
+    # Obst
+    "Apfel", "Banane", "Birne", "Orange", "Mandarine", "Clementine",
+    "Zitrone", "Limette", "Grapefruit", "Pfirsich", "Nektarine",
+    "Aprikose", "Pflaume", "Kirsche", "Erdbeere", "Himbeere",
+    "Blaubeere", "Brombeere", "Johannisbeere", "Weintrauben",
+    "Wassermelone", "Honigmelone", "Ananas", "Mango", "Papaya",
+    "Kiwi", "Granatapfel", "Avocado", "Feige", "Dattel",
+
+    # Gemüse
+    "Tomate", "Cherrytomate", "Kartoffel", "Süßkartoffel", "Karotte",
+    "Pastinake", "Petersilienwurzel", "Rote Bete", "Radieschen",
+    "Rettich", "Zwiebel", "Rote Zwiebel", "Frühlingszwiebel",
+    "Schalotte", "Knoblauch", "Lauch", "Porree", "Paprika",
+    "Chili", "Gurke", "Zucchini", "Aubergine", "Kürbis",
+    "Butternut-Kürbis", "Brokkoli", "Blumenkohl", "Romanesco",
+    "Weißkohl", "Rotkohl", "Wirsing", "Rosenkohl", "Grünkohl",
+    "Spinat", "Mangold", "Feldsalat", "Kopfsalat", "Rucola",
+    "Eisbergsalat", "Sellerie", "Staudensellerie", "Fenchel",
+    "Spargel", "Artischocke", "Erbsen", "Zuckerschoten", "Bohnen",
+    "Grüne Bohnen", "Mais", "Pilze", "Champignons", "Austernpilze",
+    "Shiitake", "Oliven",
+
+    # Kräuter und Gewürze
+    "Petersilie", "Basilikum", "Schnittlauch", "Dill", "Koriander",
+    "Minze", "Rosmarin", "Thymian", "Oregano", "Salbei",
+    "Ingwer", "Kurkuma", "Zimt", "Paprikapulver", "Currypulver",
+    "Pfeffer", "Salz",
+
+    # Milchprodukte und Eier
+    "Ei", "Käse", "Gouda", "Mozzarella", "Parmesan", "Feta",
+    "Frischkäse", "Hüttenkäse", "Camembert", "Butter", "Milch",
+    "Sahne", "Schmand", "Crème fraîche", "Joghurt", "Griechischer Joghurt",
+    "Quark", "Skyr",
+
+    # Fleisch, Fisch und pflanzliche Alternativen
+    "Hähnchenfleisch", "Rindfleisch", "Schweinefleisch", "Hackfleisch",
+    "Speck", "Schinken", "Wurst", "Lachs", "Thunfisch", "Garnelen",
+    "Fischfilet", "Tofu", "Räuchertofu", "Tempeh",
+
+    # Brot, Getreide und Hülsenfrüchte
+    "Brot", "Toastbrot", "Brötchen", "Baguette", "Wrap",
+    "Nudeln", "Spaghetti", "Penne", "Reis", "Couscous", "Bulgur",
+    "Quinoa", "Haferflocken", "Mehl", "Paniermehl", "Linsen",
+    "Kichererbsen", "Kidneybohnen", "Weiße Bohnen",
+
+    # Nüsse und Kerne
+    "Mandeln", "Haselnüsse", "Walnüsse", "Cashewkerne", "Erdnüsse",
+    "Pinienkerne", "Sonnenblumenkerne", "Kürbiskerne", "Sesam",
+    "Chiasamen", "Leinsamen",
+
+    # Vorrat, Saucen und Sonstiges
+    "Tomatenmark", "Passierte Tomaten", "Dosentomaten", "Kokosmilch",
+    "Gemüsebrühe", "Honig", "Marmelade", "Erdnussbutter",
+    "Senf", "Mayonnaise", "Ketchup", "Sojasauce", "Essig",
+    "Olivenöl", "Pflanzenöl", "Zucker", "Schokolade",
+    "Backpulver", "Hefe",
+]
+
+
+def get_openclip_labels():
+    """Lädt OpenCLIPs eigene Zutatenliste plus optionale Nutzer-Labels."""
+    custom_text = get_setting("openclip_custom_labels", "")
+    custom_labels = [
+        line.strip()
+        for line in custom_text.splitlines()
+        if line.strip()
+    ]
+
+    # Reihenfolge beibehalten und doppelte Einträge vermeiden.
+    labels = []
+    seen = set()
+    for label in OPENCLIP_DEFAULT_LABELS + custom_labels:
+        key = label.casefold()
+        if key not in seen:
+            labels.append(label)
+            seen.add(key)
+
+    return labels
+
+
+# ============================================================
 
 # ============================================================
 # KI-MODELL: KERAS LADEN
@@ -808,15 +860,17 @@ def classify_keras(image):
 
 def classify_openclip(image):
     try:
-        labels = read_labels()
+        # OpenCLIP nutzt seine eigene Zutatenliste und ist unabhängig
+        # von models/labels.txt (diese Datei bleibt nur für Keras relevant).
+        labels = get_openclip_labels()
 
         if not labels:
-            return None, None, "Keine Zutatenklassen vorhanden."
+            return None, None, "Keine OpenCLIP-Zutatenlabels vorhanden."
 
         model, preprocess, tokenizer, torch = load_openclip_model()
 
         prompts = [
-            f"a photo of {label} food ingredient"
+            f"a photo of {label}, food ingredient"
             for label in labels
         ]
 
@@ -1717,8 +1771,32 @@ else:
             st.success("Aktiv: OpenCLIP")
             st.caption("OpenCLIP verwendet das Modell ViT-B-32.")
             st.caption(
-                "Die Zutatenklassen kommen aus models/labels.txt. "
-                "Fehlt die Datei, wird eine eingebaute Zutatenliste verwendet."
+                "OpenCLIP nutzt eine eigene umfangreiche Zutatenliste. "
+                "Die Datei models/labels.txt wird hierfür nicht verwendet."
+            )
+
+            custom_openclip_labels = st.text_area(
+                "Eigene zusätzliche OpenCLIP-Zutatenlabels "
+                "(ein Eintrag pro Zeile)",
+                value=get_setting("openclip_custom_labels", ""),
+                height=130,
+                placeholder="z. B. Pak Choi\\nBärlauch\\nMiso",
+                key="profile_openclip_custom_labels",
+            )
+            if st.button(
+                "Eigene OpenCLIP-Labels speichern",
+                key="save_openclip_custom_labels",
+            ):
+                set_setting(
+                    "openclip_custom_labels",
+                    custom_openclip_labels.strip(),
+                )
+                st.success("Deine zusätzlichen OpenCLIP-Labels wurden gespeichert.")
+                st.rerun()
+
+            st.caption(
+                f"Aktuell verfügbar: {len(get_openclip_labels())} Zutatenlabels "
+                "(inklusive eigener Ergänzungen)."
             )
             st.info(
                 "Beim ersten Einsatz lädt OpenCLIP seine Modellgewichte "
