@@ -1184,7 +1184,7 @@ if page == "Start":
     )
 
     # Gleich große Boxen: Zeitauswahl links, Ernährungsfilter rechts.
-    time_col, diet_col = st.columns(2, vertical_alignment="stretch")
+    time_col, diet_col = st.columns(2, vertical_alignment="top")
     with time_col:
         with st.container(border=True):
             time_filter = st.selectbox(
