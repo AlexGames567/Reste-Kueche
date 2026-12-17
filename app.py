@@ -1171,9 +1171,7 @@ if page == "Start":
         unsafe_allow_html=True,
     )
 
-    col1, col2 = st.columns(2)
-
-    time_filter = col1.selectbox(
+    time_filter = st.selectbox(
         "Zeit",
         [
             "Beliebig",
@@ -1183,9 +1181,17 @@ if page == "Start":
         ],
     )
 
-    vegetarian_filter = col2.toggle(
+    # Beide Ernährungsfilter bleiben auch im ausgeschalteten Zustand
+    # durch den kontrastreichen Toggle-Stil gut sichtbar.
+    vegetarian_filter = st.toggle(
         "Vegetarisch",
-        False,
+        value=False,
+        key="start_vegetarian_filter",
+    )
+    vegan_filter = st.toggle(
+        "Vegan",
+        value=False,
+        key="start_vegan_filter",
     )
 
     # Online-Rezepte werden automatisch anhand der vorhandenen Zutaten gesucht.
@@ -1264,11 +1270,11 @@ if page == "Start":
 
         ingredient_names = [norm(item) for item in recipe["ingredients"]]
 
-        if vegetarian_filter and not recipe["vegetarian"]:
+        if (vegetarian_filter or vegan_filter) and not recipe["vegetarian"]:
             continue
         if profile_diet == "Vegetarisch" and not recipe["vegetarian"]:
             continue
-        if profile_diet == "Vegan" and any(
+        if (vegan_filter or profile_diet == "Vegan") and any(
             any(term in ingredient for term in animal_products)
             for ingredient in ingredient_names
         ):
