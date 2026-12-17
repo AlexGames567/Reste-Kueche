@@ -231,25 +231,53 @@ div[data-testid="stVerticalBlockBorderWrapper"] * {
     color: var(--muted) !important;
 }
 
-/* Schalter: AUS-Zustand klar vom Hintergrund abheben */
-[data-testid="stToggle"] [role="switch"] {
+/* Nur die bereits vorhandenen beiden Spalten im Rezeptvorschlag angleichen.
+   Es werden keine zusätzlichen Container oder Rahmen erzeugt. */
+div[data-testid="stHorizontalBlock"]:has([data-testid="stSelectbox"]):has([data-testid="stToggle"]) {
+    align-items: stretch !important;
+}
+div[data-testid="stHorizontalBlock"]:has([data-testid="stSelectbox"]):has([data-testid="stToggle"]) > div[data-testid="column"] {
+    display: flex !important;
+    align-self: stretch !important;
+}
+div[data-testid="stHorizontalBlock"]:has([data-testid="stSelectbox"]):has([data-testid="stToggle"]) > div[data-testid="column"] > div {
+    display: flex !important;
+    flex: 1 1 auto !important;
+    flex-direction: column !important;
+    min-height: 100% !important;
+}
+
+/* Streamlit-Toggle: kontrastreicher AUS-Zustand (BaseWeb/Streamlit-DOM) */
+[data-testid="stToggle"] [role="switch"],
+[data-testid="stToggle"] button[role="switch"],
+[data-testid="stToggle"] [data-baseweb="switch"] {
     min-width: 46px !important;
+    width: 46px !important;
     height: 26px !important;
-    border: 2px solid #68756d !important;
-    background: #d7ddd8 !important;
-    box-shadow: inset 0 0 0 1px rgba(32,61,50,.08) !important;
+    background: #46524a !important;
+    background-color: #46524a !important;
+    border: 2px solid #26332b !important;
+    opacity: 1 !important;
+    box-shadow: inset 0 0 0 1px rgba(0,0,0,.25) !important;
 }
-[data-testid="stToggle"] [role="switch"][aria-checked="false"] {
-    background: #d7ddd8 !important;
-    border-color: #68756d !important;
+[data-testid="stToggle"] [role="switch"][aria-checked="false"],
+[data-testid="stToggle"] button[role="switch"][aria-checked="false"] {
+    background: #46524a !important;
+    background-color: #46524a !important;
+    border: 2px solid #26332b !important;
+    opacity: 1 !important;
 }
-[data-testid="stToggle"] [role="switch"][aria-checked="true"] {
+[data-testid="stToggle"] [role="switch"][aria-checked="true"],
+[data-testid="stToggle"] button[role="switch"][aria-checked="true"] {
     background: #174d3c !important;
-    border-color: #174d3c !important;
+    background-color: #174d3c !important;
+    border: 2px solid #174d3c !important;
 }
-[data-testid="stToggle"] [role="switch"]::after {
+[data-testid="stToggle"] [role="switch"] > div,
+[data-testid="stToggle"] button[role="switch"] > div {
     background: #ffffff !important;
-    box-shadow: 0 1px 4px rgba(0,0,0,.28) !important;
+    border: 1px solid #d5ddd7 !important;
+    box-shadow: 0 1px 4px rgba(0,0,0,.45) !important;
 }
 [data-testid="stToggle"] label,
 [data-testid="stToggle"] label p {
@@ -1171,22 +1199,31 @@ if page == "Start":
         unsafe_allow_html=True,
     )
 
-    col1, col2 = st.columns(2)
+    # Bestehendes zweispaltiges Layout beibehalten: gleiche Spaltenbreite,
+    # ohne zusätzliche Rahmen-Container um die Widgets.
+    time_col, diet_col = st.columns(2)
+    with time_col:
+        time_filter = st.selectbox(
+            "Zeit",
+            [
+                "Beliebig",
+                "Unter 20 Min.",
+                "Unter 30 Min.",
+                "Unter 45 Min.",
+            ],
+        )
 
-    time_filter = col1.selectbox(
-        "Zeit",
-        [
-            "Beliebig",
-            "Unter 20 Min.",
-            "Unter 30 Min.",
-            "Unter 45 Min.",
-        ],
-    )
-
-    vegetarian_filter = col2.toggle(
-        "Vegetarisch",
-        False,
-    )
+    with diet_col:
+        vegetarian_filter = st.toggle(
+            "Vegetarisch",
+            value=False,
+            key="start_vegetarian_filter",
+        )
+        vegan_filter = st.toggle(
+            "Vegan",
+            value=False,
+            key="start_vegan_filter",
+        )
 
     # Online-Rezepte werden automatisch anhand der vorhandenen Zutaten gesucht.
     # Die Suche ist gecacht, damit nicht bei jedem Streamlit-Neuladen erneut
@@ -1264,11 +1301,11 @@ if page == "Start":
 
         ingredient_names = [norm(item) for item in recipe["ingredients"]]
 
-        if vegetarian_filter and not recipe["vegetarian"]:
+        if (vegetarian_filter or vegan_filter) and not recipe["vegetarian"]:
             continue
         if profile_diet == "Vegetarisch" and not recipe["vegetarian"]:
             continue
-        if profile_diet == "Vegan" and any(
+        if (vegan_filter or profile_diet == "Vegan") and any(
             any(term in ingredient for term in animal_products)
             for ingredient in ingredient_names
         ):
