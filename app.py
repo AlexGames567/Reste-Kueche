@@ -231,6 +231,22 @@ div[data-testid="stVerticalBlockBorderWrapper"] * {
     color: var(--muted) !important;
 }
 
+/* Nur die bereits vorhandenen beiden Spalten im Rezeptvorschlag angleichen.
+   Es werden keine zusätzlichen Container oder Rahmen erzeugt. */
+div[data-testid="stHorizontalBlock"]:has([data-testid="stSelectbox"]):has([data-testid="stToggle"]) {
+    align-items: stretch !important;
+}
+div[data-testid="stHorizontalBlock"]:has([data-testid="stSelectbox"]):has([data-testid="stToggle"]) > div[data-testid="column"] {
+    display: flex !important;
+    align-self: stretch !important;
+}
+div[data-testid="stHorizontalBlock"]:has([data-testid="stSelectbox"]):has([data-testid="stToggle"]) > div[data-testid="column"] > div {
+    display: flex !important;
+    flex: 1 1 auto !important;
+    flex-direction: column !important;
+    min-height: 100% !important;
+}
+
 /* Streamlit-Toggle: kontrastreicher AUS-Zustand (BaseWeb/Streamlit-DOM) */
 [data-testid="stToggle"] [role="switch"],
 [data-testid="stToggle"] button[role="switch"],
