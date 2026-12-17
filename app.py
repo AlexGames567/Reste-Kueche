@@ -231,25 +231,37 @@ div[data-testid="stVerticalBlockBorderWrapper"] * {
     color: var(--muted) !important;
 }
 
-/* Schalter: AUS-Zustand klar vom Hintergrund abheben */
+/* Schalter: ausgeschaltet deutlich dunkel und mit weißem Reglerknopf */
 [data-testid="stToggle"] [role="switch"] {
     min-width: 46px !important;
+    width: 46px !important;
     height: 26px !important;
-    border: 2px solid #59645d !important;
-    background: #929b94 !important;
-    box-shadow: inset 0 0 0 1px rgba(32,61,50,.12) !important;
+    border: 2px solid #303a33 !important;
+    background-color: #4b554e !important;
+    opacity: 1 !important;
+    box-shadow: inset 0 0 0 1px rgba(0,0,0,.16) !important;
 }
 [data-testid="stToggle"] [role="switch"][aria-checked="false"] {
-    background: #929b94 !important;
-    border-color: #59645d !important;
+    background: #4b554e !important;
+    background-color: #4b554e !important;
+    border: 2px solid #303a33 !important;
+    opacity: 1 !important;
 }
 [data-testid="stToggle"] [role="switch"][aria-checked="true"] {
     background: #174d3c !important;
-    border-color: #174d3c !important;
+    background-color: #174d3c !important;
+    border: 2px solid #174d3c !important;
+    opacity: 1 !important;
+}
+/* BaseWeb zeichnet den beweglichen Knopf als inneres Element. */
+[data-testid="stToggle"] [role="switch"] > div {
+    background: #ffffff !important;
+    border: 1px solid #d5ddd7 !important;
+    box-shadow: 0 1px 4px rgba(0,0,0,.35) !important;
 }
 [data-testid="stToggle"] [role="switch"]::after {
     background: #ffffff !important;
-    box-shadow: 0 1px 4px rgba(0,0,0,.28) !important;
+    box-shadow: 0 1px 4px rgba(0,0,0,.35) !important;
 }
 [data-testid="stToggle"] label,
 [data-testid="stToggle"] label p {
@@ -1171,30 +1183,32 @@ if page == "Start":
         unsafe_allow_html=True,
     )
 
-    # Zeitauswahl und Ernährungsfilter stehen nebeneinander.
-    time_col, diet_col = st.columns([1.35, 1], vertical_alignment="center")
+    # Gleich große Boxen: Zeitauswahl links, Ernährungsfilter rechts.
+    time_col, diet_col = st.columns(2, vertical_alignment="stretch")
     with time_col:
-        time_filter = st.selectbox(
-            "Zeit",
-            [
-                "Beliebig",
-                "Unter 20 Min.",
-                "Unter 30 Min.",
-                "Unter 45 Min.",
-            ],
-        )
+        with st.container(border=True):
+            time_filter = st.selectbox(
+                "Zeit",
+                [
+                    "Beliebig",
+                    "Unter 20 Min.",
+                    "Unter 30 Min.",
+                    "Unter 45 Min.",
+                ],
+            )
 
     with diet_col:
-        vegetarian_filter = st.toggle(
-            "Vegetarisch",
-            value=False,
-            key="start_vegetarian_filter",
-        )
-        vegan_filter = st.toggle(
-            "Vegan",
-            value=False,
-            key="start_vegan_filter",
-        )
+        with st.container(border=True):
+            vegetarian_filter = st.toggle(
+                "Vegetarisch",
+                value=False,
+                key="start_vegetarian_filter",
+            )
+            vegan_filter = st.toggle(
+                "Vegan",
+                value=False,
+                key="start_vegan_filter",
+            )
 
     # Online-Rezepte werden automatisch anhand der vorhandenen Zutaten gesucht.
     # Die Suche ist gecacht, damit nicht bei jedem Streamlit-Neuladen erneut
