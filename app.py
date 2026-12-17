@@ -231,37 +231,37 @@ div[data-testid="stVerticalBlockBorderWrapper"] * {
     color: var(--muted) !important;
 }
 
-/* Schalter: ausgeschaltet deutlich dunkel und mit weißem Reglerknopf */
-[data-testid="stToggle"] [role="switch"] {
+/* Streamlit-Toggle: kontrastreicher AUS-Zustand (BaseWeb/Streamlit-DOM) */
+[data-testid="stToggle"] [role="switch"],
+[data-testid="stToggle"] button[role="switch"],
+[data-testid="stToggle"] [data-baseweb="switch"] {
     min-width: 46px !important;
     width: 46px !important;
     height: 26px !important;
-    border: 2px solid #303a33 !important;
-    background-color: #4b554e !important;
+    background: #46524a !important;
+    background-color: #46524a !important;
+    border: 2px solid #26332b !important;
     opacity: 1 !important;
-    box-shadow: inset 0 0 0 1px rgba(0,0,0,.16) !important;
+    box-shadow: inset 0 0 0 1px rgba(0,0,0,.25) !important;
 }
-[data-testid="stToggle"] [role="switch"][aria-checked="false"] {
-    background: #4b554e !important;
-    background-color: #4b554e !important;
-    border: 2px solid #303a33 !important;
+[data-testid="stToggle"] [role="switch"][aria-checked="false"],
+[data-testid="stToggle"] button[role="switch"][aria-checked="false"] {
+    background: #46524a !important;
+    background-color: #46524a !important;
+    border: 2px solid #26332b !important;
     opacity: 1 !important;
 }
-[data-testid="stToggle"] [role="switch"][aria-checked="true"] {
+[data-testid="stToggle"] [role="switch"][aria-checked="true"],
+[data-testid="stToggle"] button[role="switch"][aria-checked="true"] {
     background: #174d3c !important;
     background-color: #174d3c !important;
     border: 2px solid #174d3c !important;
-    opacity: 1 !important;
 }
-/* BaseWeb zeichnet den beweglichen Knopf als inneres Element. */
-[data-testid="stToggle"] [role="switch"] > div {
+[data-testid="stToggle"] [role="switch"] > div,
+[data-testid="stToggle"] button[role="switch"] > div {
     background: #ffffff !important;
     border: 1px solid #d5ddd7 !important;
-    box-shadow: 0 1px 4px rgba(0,0,0,.35) !important;
-}
-[data-testid="stToggle"] [role="switch"]::after {
-    background: #ffffff !important;
-    box-shadow: 0 1px 4px rgba(0,0,0,.35) !important;
+    box-shadow: 0 1px 4px rgba(0,0,0,.45) !important;
 }
 [data-testid="stToggle"] label,
 [data-testid="stToggle"] label p {
@@ -1183,32 +1183,31 @@ if page == "Start":
         unsafe_allow_html=True,
     )
 
-    # Gleich große Boxen: Zeitauswahl links, Ernährungsfilter rechts.
-    time_col, diet_col = st.columns(2, vertical_alignment="top")
+    # Bestehendes zweispaltiges Layout beibehalten: gleiche Spaltenbreite,
+    # ohne zusätzliche Rahmen-Container um die Widgets.
+    time_col, diet_col = st.columns(2)
     with time_col:
-        with st.container(border=True):
-            time_filter = st.selectbox(
-                "Zeit",
-                [
-                    "Beliebig",
-                    "Unter 20 Min.",
-                    "Unter 30 Min.",
-                    "Unter 45 Min.",
-                ],
-            )
+        time_filter = st.selectbox(
+            "Zeit",
+            [
+                "Beliebig",
+                "Unter 20 Min.",
+                "Unter 30 Min.",
+                "Unter 45 Min.",
+            ],
+        )
 
     with diet_col:
-        with st.container(border=True):
-            vegetarian_filter = st.toggle(
-                "Vegetarisch",
-                value=False,
-                key="start_vegetarian_filter",
-            )
-            vegan_filter = st.toggle(
-                "Vegan",
-                value=False,
-                key="start_vegan_filter",
-            )
+        vegetarian_filter = st.toggle(
+            "Vegetarisch",
+            value=False,
+            key="start_vegetarian_filter",
+        )
+        vegan_filter = st.toggle(
+            "Vegan",
+            value=False,
+            key="start_vegan_filter",
+        )
 
     # Online-Rezepte werden automatisch anhand der vorhandenen Zutaten gesucht.
     # Die Suche ist gecacht, damit nicht bei jedem Streamlit-Neuladen erneut
