@@ -235,13 +235,13 @@ div[data-testid="stVerticalBlockBorderWrapper"] * {
 [data-testid="stToggle"] [role="switch"] {
     min-width: 46px !important;
     height: 26px !important;
-    border: 2px solid #68756d !important;
-    background: #d7ddd8 !important;
-    box-shadow: inset 0 0 0 1px rgba(32,61,50,.08) !important;
+    border: 2px solid #59645d !important;
+    background: #929b94 !important;
+    box-shadow: inset 0 0 0 1px rgba(32,61,50,.12) !important;
 }
 [data-testid="stToggle"] [role="switch"][aria-checked="false"] {
-    background: #d7ddd8 !important;
-    border-color: #68756d !important;
+    background: #929b94 !important;
+    border-color: #59645d !important;
 }
 [data-testid="stToggle"] [role="switch"][aria-checked="true"] {
     background: #174d3c !important;
@@ -1171,28 +1171,30 @@ if page == "Start":
         unsafe_allow_html=True,
     )
 
-    time_filter = st.selectbox(
-        "Zeit",
-        [
-            "Beliebig",
-            "Unter 20 Min.",
-            "Unter 30 Min.",
-            "Unter 45 Min.",
-        ],
-    )
+    # Zeitauswahl und Ernährungsfilter stehen nebeneinander.
+    time_col, diet_col = st.columns([1.35, 1], vertical_alignment="center")
+    with time_col:
+        time_filter = st.selectbox(
+            "Zeit",
+            [
+                "Beliebig",
+                "Unter 20 Min.",
+                "Unter 30 Min.",
+                "Unter 45 Min.",
+            ],
+        )
 
-    # Beide Ernährungsfilter bleiben auch im ausgeschalteten Zustand
-    # durch den kontrastreichen Toggle-Stil gut sichtbar.
-    vegetarian_filter = st.toggle(
-        "Vegetarisch",
-        value=False,
-        key="start_vegetarian_filter",
-    )
-    vegan_filter = st.toggle(
-        "Vegan",
-        value=False,
-        key="start_vegan_filter",
-    )
+    with diet_col:
+        vegetarian_filter = st.toggle(
+            "Vegetarisch",
+            value=False,
+            key="start_vegetarian_filter",
+        )
+        vegan_filter = st.toggle(
+            "Vegan",
+            value=False,
+            key="start_vegan_filter",
+        )
 
     # Online-Rezepte werden automatisch anhand der vorhandenen Zutaten gesucht.
     # Die Suche ist gecacht, damit nicht bei jedem Streamlit-Neuladen erneut
